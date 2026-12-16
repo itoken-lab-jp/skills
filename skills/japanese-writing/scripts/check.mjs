@@ -1,6 +1,7 @@
 // 日本語の文章の確認箇所を、行番号を付けて出力する。出力は修正の候補であり、修正するかどうかは文脈で判断する。
 // 使い方は ../SKILL.md の「検査スクリプトで確認する」。
-//   node check.mjs <文章.md|.txt> [...] [--article] [--max-length 100]
+//   node check.mjs <文章.md|.txt> [...] [--article] [--spoken] [--max-length 100]
+//   --spoken     話し言葉に寄せる文（記事・エッセイ・チャット）で、wago を出さない
 //   --article    読み物（記事・ブログ・README の説明文）向けの flat・ending・aiword も出す。業務の文書では出さない
 //   終了コード：0 は読めた（確認箇所の件数に関わらず）。1 は読めないファイル・UTF-8 でない文字（文字化け）・使い方の誤り。
 //
@@ -23,6 +24,8 @@
 //   shape    文章の形。人が書いた 8 種類の文章 71 本と AI の文を測って、AI だけが外れていた型（出どころは references/sources.md）。
 //            理由を後ろの文に分ける（「〜ためです。」）、「〜のは、〜です」、和語の動詞を名詞にした形（「結果の確かめ」）。20 文以上の文章では、箇条書きの行の割合、
 //            文頭の接続詞・指示語の少なさ、否定で終わる文の割合、「だけ・のみ」の割合、理由の「ので」と「ため」の数、短い文の読点、「〜ました。」の割合を、文章全体の数字で出す。8 段落以上の文章では「〜は」で始まる段落の割合も出す
+//   wago     文書で使う漢語や既にある用語を、和語に言い換えた語（「確かめる」「直す」「足す」「道具」など）。語ごとに最初の行と件数を出す。
+//            --article でも出す（README の説明文も対象）。話し言葉に寄せる記事・チャットは --spoken を付けて止める。出どころは references/sources.md
 //   --article のときだけ：
 //   flat     同じ長さの文が並ぶ（5 文以上の段で、文の長さのばらつきが小さい。2026-10 の記事の比較では強く出たが、2026-11-14 の実測では人と AI を分けなかった。記事向けの目安として残す）
 //   ending   同じ文末が 3 文続く
@@ -385,7 +388,45 @@ export function shapePatterns(lines, blocks, { min = 20, article = false } = {})
   return found;
 }
 
-export function check(text, { maxLength = 100, article = false } = {}) {
+const KJ = '一-龯々';
+/** 文書で使う漢語・既にある用語を和語に言い換えた語。[見出し, 正規表現, 文書で使う語]。
+ * 直す・足す・外すは、助詞か読点の直後だけを拾う（「見直す」「保存し直す」「書き足す」「不足する」「取り外す」に当てない） */
+const AFTER = '(?<=[をにでもはがて、。]|^)';
+const WAGO = [
+  ['確かめる', '確かめ', '確認する・検証する'],
+  ['直す', `${AFTER}直[さしすせそ]`, '修正する'],
+  ['足す', `${AFTER}足[さしすせそ]`, '追加する'],
+  ['外す', `${AFTER}外[さしすせそ](?!やす|にく)`, '除外する・削除する・解除する'],
+  ['頼む', `(?<![${KJ}])頼(?:[まみむめん]|も(?!し))`, '依頼する'],
+  ['動かし方', '動かし方', '実行方法・操作方法'],
+  ['撮る', `(?<![${KJ}])撮[らりるれろっ]`, '撮影する・取得する'],
+  ['読み戻す', '読み戻', '復元する・読み込む'],
+  ['付け直す・作り直す', '(?:付け|作り)直', '再生成する・再作成する'],
+  ['書き出す', '書き出(?:[すせさ]|し(?:て|た|ま))', '出力する'],
+  ['見張る', '見張', '監視する'],
+  ['やり方', 'やり方', '方法・手順'],
+  ['道具', '道具', '指す物の名前（ツール・スクリプト・関数・API）'],
+  ['見立て', '見立て', '推測・仮説'],
+  ['推し', `(?<![${KJ}])推し(?![${KJ}])`, '推奨'],
+].map(([label, re, use]) => ({ label, re: new RegExp(re, 'g'), use }));
+
+/** 和語への言い換え：語ごとに、最初の行と件数を 1 行で出す */
+export function wagoWords(blocks) {
+  const hit = new Map();
+  for (const all of blocks) for (const x of all) {
+    if (x.quote) continue;
+    const t = unquoted(x.text);
+    for (const w of WAGO) {
+      const n = (t.match(w.re) || []).length;
+      if (!n) continue;
+      const h = hit.get(w.label) ?? { no: x.no, n: 0, text: t, use: w.use };
+      h.n += n; hit.set(w.label, h);
+    }
+  }
+  return [...hit].map(([label, h]) => ({ no: h.no, kind: 'wago', msg: `「${label}」（${h.n} か所）は和語への言い換え。文書では「${h.use}」か、製品・分野で既にある用語を使う：${head(h.text)}` }));
+}
+
+export function check(text, { maxLength = 100, article = false, spoken = false } = {}) {
   const lines = bodyLines(text);
   const blocks = sentencesByBlock(lines);
   return [
@@ -397,6 +438,7 @@ export function check(text, { maxLength = 100, article = false } = {}) {
     ...formatPatterns(lines),
     ...shapePatterns(lines, blocks, { article }),
     ...(article ? [...flatBlocks(blocks), ...sameEndings(blocks), ...wordPatterns(own(blocks))] : []),
+    ...(spoken ? [] : wagoWords(blocks)),
   ].sort((a, b) => a.no - b.no);
 }
 
@@ -424,6 +466,7 @@ if (isMain()) {
   const files = [];
   let maxLength = 100;
   let article = false;
+  let spoken = false;
   let bad = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--max-length') {
@@ -433,13 +476,14 @@ if (isMain()) {
         bad = true;
       }
     } else if (args[i] === '--article') article = true;
+    else if (args[i] === '--spoken') spoken = true;
     else if (args[i].startsWith('--')) {
       console.error(`不明な指定：${args[i]}`);
       bad = true;
     } else files.push(args[i]);
   }
   if (!files.length && !bad) {
-    console.error('使い方：node check.mjs <文章.md|.txt> [...] [--article] [--max-length 100]');
+    console.error('使い方：node check.mjs <文章.md|.txt> [...] [--article] [--spoken] [--max-length 100]');
     bad = true;
   }
   if (bad) process.exitCode = 1;
@@ -458,7 +502,7 @@ if (isMain()) {
         process.exitCode = 1;
         continue;
       }
-      const found = check(text, { maxLength, article });
+      const found = check(text, { maxLength, article, spoken });
       console.log(`== ${f}：確認箇所 ${found.length} 件`);
       for (const line of describe(found)) console.log(`  ${line}`);
     }

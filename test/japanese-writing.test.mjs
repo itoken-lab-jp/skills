@@ -320,3 +320,27 @@ describe('文章の形', () => {
     assert.deepEqual(shape(fill(17) + '\n' + fill(3, '期限が近いため、先に申請します。')).filter((m) => m.startsWith('理由の「ので」')), []);
   });
 });
+
+describe('和語への言い換え（wago）', () => {
+  const wago = (t, o) => msgs(t, 'wago', o).map((m) => m.match(/^「([^」]+)」（(\d+) か所）/).slice(1, 3).join(':'));
+  it('文書で使う漢語を和語に言い換えた語を、語ごとに最初の行と件数で出す', () => {
+    const t = '設定を確かめてから、ずれを直します。\n\n項目を足し、不要な列は外します。もう一度、値を直しました。\n\n担当者に頼んで画面を撮り、道具のやり方を書き出しました。\n';
+    assert.deepEqual(wago(t), ['確かめる:1', '直す:2', '足す:1', '外す:1', '頼む:1', '撮る:1', '書き出す:1', 'やり方:1', '道具:1']);
+    assert.equal(check(t).find((x) => x.kind === 'wago' && x.msg.startsWith('「直す」')).no, 1);
+    assert.match(msgs(t, 'wago')[1], /修正する/);
+  });
+  it('複合語・別の語・「」の中は拾わない', () => {
+    const t = '手順を見直し、ファイルを保存し直しました。説明を書き足します。\n\n在庫が不足しています。部品を取り外します。目標を外しやすい場面です。\n\n正直に書き、直接伝え、計画を推進します。書き出しの文を確認します。\n\n先方は「直してください」と書いています。\n';
+    assert.deepEqual(wago(t), []);
+  });
+  it('残りの語も拾う。「頼もしい」「推進」は拾わない', () => {
+    const t = '道具の動かし方を記載し、設定を読み戻します。\n\n画像を付け直し、表を作り直して、処理を見張ります。\n\n原因の見立てを書きます。推しは案Aです。\n\n頼もしい結果です。計画を推進します。\n';
+    assert.deepEqual(wago(t), ['動かし方:1', '読み戻す:1', '道具:1', '付け直す・作り直す:2', '見張る:1', '見立て:1', '推し:1']);
+  });
+  it('--article でも出し（README の説明文）、話し言葉に寄せる文（spoken）では出さない', () => {
+    const t = '設定を確かめてから、ずれを直します。\n';
+    assert.deepEqual(wago(t, article), ['確かめる:1', '直す:1']);
+    assert.deepEqual(wago(t, { spoken: true }), []);
+    assert.deepEqual(wago(t, { article: true, spoken: true }), []);
+  });
+});
