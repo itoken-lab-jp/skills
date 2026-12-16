@@ -2,9 +2,11 @@
 /**
  * 開いている Power BI Desktop に、PBIP をモデルの定義ごと読み直させる（Desktop Bridge の file.reload/v1）。
  *
- *   node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs [--pid <PBIDesktop のプロセス ID>] [--report-only]
+ *   node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs [--pid <pid>] [--report-only] [--discard-unsaved]
+ *   node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs --wait-saved <秒> [--pid <pid>]
+ *   node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs --claim | --release [--pid <pid>]
  *
- * 公式の CLI（@microsoft/powerbi-desktop-bridge-cli 1.0.0）の `powerbi-desktop reload` は reloadModelDefinition に
+ * 公式の CLI（@microsoft/powerbi-desktop-bridge-cli 1.0.0・1.1.0）の `powerbi-desktop reload` は reloadModelDefinition に
  * 常に false を渡し（dist/cli.js）、TMDL の変更（メジャーを足すなど）を読み直さない。2026-10-06 に Desktop 2.158.1177.0 で、
  * true で呼ぶと足したメジャーが読まれ、CLI では「フィールドに問題があります」になることを確かめた。
  * データ（cache.abf）はどちらでも読み直さない。M の式の値を変えたら、Desktop のホームの「更新」が要る。
@@ -14,16 +16,29 @@
  * 未保存の変更が確認なしに捨てられる。2026-10-07 に確かめた）。hasUnsavedChanges が false でない（true・無い・null）とき、
  * currentFilePath が無いときは止める。
  *
+ * 未保存の印は 1 つで、人の編集か機械（「更新」・MCP の書き込み）の変更かを見分けられない。そこで Desktop の持ち主で分ける。
+ *   --claim    いまの Desktop（pid と開いているファイル）を「機械用」として記録する（エージェントが自分で開いたとき、
+ *              ユーザーが「この Desktop は任せる」と言ったとき）。--release で記録から外す。記録は os.tmpdir() の
+ *              powerbi-pbip-owned.json。
+ *   --discard-unsaved  記録にある Desktop（pid と開いているファイルが両方合う）に限り、未保存の変更があっても捨てて読み直す。
+ *              記録に無ければ止める。
+ *   --wait-saved <秒>  未保存の変更が無くなる（人が保存する）まで待ち、読み直さずに 0 で返る。人の Desktop で、PBIP を
+ *              書く前に使う。書いたあとに保存されると外の変更が消えるので、読み直しの前には待たない。
+ *
  * 終了コード：0 読み直した、1 止めた・読み直しに失敗した、2 使い方の誤り・Desktop を選べない
  */
 import fs from "node:fs";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import os from "node:os";
+import path from "node:path";
 
 const PIPE_DIR = "\\\\.\\pipe\\";
 const PIPE_PREFIX = "pbi-desktop-bridge-";
 const TIMEOUT_MS = 60_000; // reload は 7 秒ほどで返った（2026-10-06）
+const POLL_MS = 2_000;
+export const OWNED_FILE = path.join(os.tmpdir(), "powerbi-pbip-owned.json");
 
 /** JSON-RPC のメッセージを Content-Length の見出しつきで書く */
 export function encodeMessage(message) {
@@ -55,16 +70,55 @@ export function listBridgePids(entries = fs.readdirSync(PIPE_DIR)) {
 
 /** 引数を読む。誤りは error に入れる */
 export function parseArgs(argv) {
-    const args = { pid: undefined, reloadModelDefinition: true };
+    const args = { pid: undefined, reloadModelDefinition: true, waitSeconds: 0, discardUnsaved: false, mode: "reload" };
+    const setMode = mode => {
+        if (args.mode !== "reload") return false;
+        args.mode = mode;
+        return true;
+    };
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === "--report-only") args.reloadModelDefinition = false;
-        else if (argv[i] === "--pid") {
+        else if (argv[i] === "--discard-unsaved") args.discardUnsaved = true;
+        else if (argv[i] === "--claim" || argv[i] === "--release") {
+            if (!setMode(argv[i].slice(2))) return { error: "--claim・--release・--wait-saved は 1 つだけ使う" };
+        } else if (argv[i] === "--pid") {
             const value = argv[++i];
             if (!value || !/^\d+$/.test(value)) return { error: "--pid にはプロセス ID（数字）を渡す" };
             args.pid = value;
+        } else if (argv[i] === "--wait-saved") {
+            const value = argv[++i];
+            if (!value || !/^\d+$/.test(value)) return { error: "--wait-saved には待つ秒数（数字）を渡す" };
+            if (!setMode("wait")) return { error: "--claim・--release・--wait-saved は 1 つだけ使う" };
+            args.waitSeconds = Number(value);
         } else return { error: `知らない引数：${argv[i]}` };
     }
+    if (args.mode !== "reload" && (args.discardUnsaved || !args.reloadModelDefinition)) return { error: "--claim・--release・--wait-saved は --pid のほかの引数と一緒に使わない" };
     return args;
+}
+
+/** パスを比べられる形にする（Windows は大文字と小文字を区別しない、区切りをそろえる） */
+export function samePath(a, b) {
+    const norm = p => String(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    return typeof a === "string" && typeof b === "string" && a !== "" && norm(a) === norm(b);
+}
+
+/** 機械用として記録した Desktop の一覧 */
+export function readOwned(file = OWNED_FILE) {
+    try {
+        const list = JSON.parse(fs.readFileSync(file, "utf8"));
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeOwned(list, file = OWNED_FILE) {
+    fs.writeFileSync(file, JSON.stringify(list, null, 2));
+}
+
+/** 記録にあるか。pid と開いているファイルの両方が合うときだけ（pid の使い回しで人の Desktop を取り違えない） */
+export function isOwned(pid, state, list) {
+    return list.some(e => String(e.pid) === String(pid) && samePath(e.currentFilePath, state?.currentFilePath));
 }
 
 /** 読み直してよいか。未保存の変更が無いと分かり、開いているファイルが分かるときだけ true */
@@ -123,7 +177,7 @@ function request(socket, method, args, timeoutMs) {
  * @returns {Promise<number>} 終了コード
  */
 export async function run(argv, options = {}) {
-    const { listPids = listBridgePids, pipePath = pid => PIPE_DIR + PIPE_PREFIX + pid, log = console.log, error = console.error, timeoutMs = TIMEOUT_MS } = options;
+    const { listPids = listBridgePids, pipePath = pid => PIPE_DIR + PIPE_PREFIX + pid, log = console.log, error = console.error, timeoutMs = TIMEOUT_MS, ownedFile = OWNED_FILE, pollMs = POLL_MS } = options;
     const args = parseArgs(argv);
     if (args.error) {
         error(args.error);
@@ -140,15 +194,45 @@ export async function run(argv, options = {}) {
     }
     const socket = await connect(pipePath(pid));
     try {
-        const state = await request(socket, "application.state.get/v1", {}, timeoutMs);
-        if (!safeToReload(state)) {
+        let state = await request(socket, "application.state.get/v1", {}, timeoutMs);
+        if (args.mode === "wait") {
+            const deadline = Date.now() + args.waitSeconds * 1000;
+            while (state?.hasUnsavedChanges === true && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, pollMs));
+                state = await request(socket, "application.state.get/v1", {}, timeoutMs);
+            }
+            if (safeToReload(state)) {
+                log(JSON.stringify({ pid: Number(pid), currentFilePath: state.currentFilePath, saved: true }));
+                return 0;
+            }
             error(state?.hasUnsavedChanges === true
-                ? `未保存の変更がある（${state.currentFilePath}）。保存してから読み直す`
+                ? `${args.waitSeconds} 秒待っても保存されなかった（${state.currentFilePath}）`
+                : `未保存の変更が無いと確かめられない（応答：${JSON.stringify(state)}）`);
+            return 1;
+        }
+        if (args.mode !== "reload") {
+            if (typeof state?.currentFilePath !== "string" || state.currentFilePath === "") {
+                error(`開いているファイルが分からない（応答：${JSON.stringify(state)}）。記録しない`);
+                return 1;
+            }
+            const rest = readOwned(ownedFile).filter(e => String(e.pid) !== String(pid));
+            writeOwned(args.mode === "claim" ? [...rest, { pid: Number(pid), currentFilePath: state.currentFilePath, claimedAt: new Date().toISOString() }] : rest, ownedFile);
+            log(JSON.stringify({ [args.mode === "claim" ? "claimed" : "released"]: { pid: Number(pid), currentFilePath: state.currentFilePath } }));
+            return 0;
+        }
+        const discard = args.discardUnsaved && state?.hasUnsavedChanges === true && isOwned(pid, state, readOwned(ownedFile));
+        if (args.discardUnsaved && state?.hasUnsavedChanges === true && !discard) {
+            error(`機械用として記録していない Desktop（pid ${pid}、${state.currentFilePath}）の未保存の変更は捨てない。保存してもらうか、--claim の記録を見直す`);
+            return 1;
+        }
+        if (!discard && !safeToReload(state)) {
+            error(state?.hasUnsavedChanges === true
+                ? `未保存の変更がある（${state.currentFilePath}）。PBIP を書いたあとなら保存させずに止まる。書く前なら --wait-saved で保存を待つ`
                 : `未保存の変更が無いと確かめられない（応答：${JSON.stringify(state)}）。読み直さずに止める`);
             return 1;
         }
         const result = await request(socket, "file.reload/v1", { reloadModelDefinition: args.reloadModelDefinition }, timeoutMs);
-        log(JSON.stringify({ pid: Number(pid), currentFilePath: state.currentFilePath, reloadModelDefinition: args.reloadModelDefinition, result }));
+        log(JSON.stringify({ pid: Number(pid), currentFilePath: state.currentFilePath, reloadModelDefinition: args.reloadModelDefinition, discardedUnsaved: discard, result }));
         return result?.success ? 0 : 1;
     } finally {
         socket.end();

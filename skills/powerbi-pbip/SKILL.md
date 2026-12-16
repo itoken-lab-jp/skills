@@ -11,7 +11,7 @@ PBIP は Power BI Desktop の保存形式の一つで、レポートとモデル
 
 1. **対象が PBIP か。** `.pbip` と `<名前>.SemanticModel/definition/` があれば PBIP。`.pbix` だけなら、Desktop の「名前を付けて保存」で「Power BI プロジェクト ファイル (*.pbip)」にしてもらうかをユーザーに聞く。返事を待つ間は、依頼された式の下書きまで進める。
 2. **Desktop と同じ Windows で動いているか。** 違う（クラウドの Linux など）なら、ファイルを修正することと DAX の下書きまでにし、読み直しと値の確認は、手順を渡してユーザーに依頼する。
-3. **Desktop が開いているか、誰が開いたか。** このセッションで自分が開いた（`powerbi-desktop open` など）もののほかは、ユーザーのものとして扱う。
+3. **Desktop が開いているか、誰が開いたか。** 自分が開いて `--claim` で記録したものと、ユーザーが任せると言ったもののほかは、ユーザーのものとして扱う。
 4. **使える道具。** PATH に `powerbi-desktop`（Bridge の CLI）、ツールの一覧に `dax_query_operations`（Authoring MCP）、画面操作の道具があるか。Bridge の CLI が無ければ、保存と読み直しをユーザーに依頼する。MCP が無ければ DAX は Desktop の DAX クエリ ビューで流す。画面操作の道具が無ければ、押す所をユーザーに依頼する。
 
 ## 手段の順
@@ -27,12 +27,11 @@ PBIP は Power BI Desktop の保存形式の一つで、レポートとモデル
 
 ## 守ること
 
-- **読み直す前に、未保存の変更が無いかを見る。** Bridge の CLI の `reload` は、未保存の変更を確認なしに捨ててディスクの状態にする（Desktop で消したビジュアルが戻った。2026-10-07）。`powerbi-desktop status` の `hasUnsavedChanges` が true なら止まり、ユーザーに保存してもらう。
-- **自分で開いた Desktop でなければ、ユーザーに聞かずに読み直し・取り込み直し（MCP の `RefreshWithXMLA` など）をしない。** ユーザーの未保存の変更を消してしまう。ユーザーの Desktop なら、保存してもらってから読み直してよいかを聞き、よいと言われたら読み直す。2 つ以上開いているときは、`status` の `pid` を `--pid` で渡し、`currentFilePath` が対象の PBIP かを見る。
+- **未保存の変更は、Desktop の持ち主で扱いを分ける。** 読み直しは未保存の変更を確認なしに捨てる（2026-10-07）。未保存の印では、人の編集か機械の「更新」・MCP かを見分けられない。自分で開いて記録した（`--claim`）機械用の Desktop なら捨てて読み直してよい。人の Desktop では捨てず、聞かずに読み直し・取り込み直し（`RefreshWithXMLA` など）をしない。書く前に保存を待つ（`--wait-saved`）。読み直す前、Desktop を開く前は [references/unsaved.md](references/unsaved.md) を読む。
 - **モデルは TMDL のファイルに書く**。Desktop に MCP で書くのは依頼されたときだけにし、先に [references/authoring-mcp.md](references/authoring-mcp.md) を読む。
-- **Authoring MCP の EULA は、エージェントが受け入れない。** npm 版は EULA を受け入れるまでほかのツールを止める。`accept_eula` を呼ぶ・`--accept-eula` や `PBI_MODELING_MCP_ACCEPT_EULA` を付けるのは、ユーザーが条文を読んで同意すると自分の言葉で書いたときだけ。MCP が設定に無ければ、エージェントが自分で追加せず、入れるかをユーザーに聞く。それまでは Desktop の DAX クエリ ビューを使う。
+- **Authoring MCP の EULA は、エージェントが受け入れない。** npm 版は EULA を受け入れるまでほかのツールを止める。`accept_eula` を呼ぶ・`--accept-eula` や `PBI_MODELING_MCP_ACCEPT_EULA` を付けるのは、ユーザーが条文を読んで同意すると自分の言葉で書いたときだけ。MCP が設定に無ければ、エージェントが自分で追加せず（MCP を登録する Microsoft の plugin も入れない）、入れるかをユーザーに聞く。それまでは Desktop の DAX クエリ ビューを使う。
 - **MCP の書き込みの確認に頼らない。** 既定は `--readwrite` で、確認は出ない。書き込む前に、対象のモデルと操作をユーザーに示す。読むだけなら `--readonly` で起動する。
-- **npm の道具は版を固定する**（`npx -y @microsoft/powerbi-modeling-mcp@1.0.0 --start` のように）。0.x の CLI は形が変わりうる。
+- **npm の道具は版を固定する**（`npx -y @microsoft/powerbi-modeling-mcp@1.0.1 --start` のように）。0.x の CLI は形が変わりうる。Learn の例の `@latest` は写さない。
 
 ## PBIP を修正するとき
 
@@ -76,7 +75,7 @@ MCP につなぐ前に [references/authoring-mcp.md](references/authoring-mcp.md
 
 ## Desktop に入れる
 
-Bridge の CLI の `reload` はレポートだけを読み直し、**モデルの定義（TMDL）は読み直さない**（CLI 1.0.0）。データは、どちらの読み直しでも入らない。作者の環境（2026-10-06〜07、Desktop 2.158.1177.0）で確認した入れ方：
+Bridge の CLI の `reload` はレポートだけを読み直し、**モデルの定義（TMDL）は読み直さない**（CLI 1.0.0・1.1.0）。データは、どちらの読み直しでも入らない。作者の環境（2026-10-06〜07、Desktop 2.158.1177.0）で確認した入れ方：
 
 | 変更 | 入れ方 |
 | --- | --- |
@@ -90,11 +89,11 @@ Bridge の CLI の `reload` はレポートだけを読み直し、**モデル�
 - **モデルごとの読み直し**は、同梱の `scripts/desktop-reload.mjs`（Node.js。Windows だけ）で行う。未保存の変更が無いと確認できなければ（応答に値が無いときも）止まり、Desktop が 2 つ以上開いていれば `--pid` を求める。`--report-only` で CLI の `reload` と同じになる。Node.js が無いときや、スクリプトが動かないときは、保存して Desktop を閉じ、開き直してもらう。
 
   ```
-  node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs [--pid <pid>]
+  node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs [--pid <pid>] [--discard-unsaved]
   ```
 
-- 「更新」「今すぐ更新」のあとは未保存になるので、次の読み直しの前に保存してもらう（保存で `cache.abf` も書かれる）。保存すると Desktop が TMDL にも書く（日付の列のある表を追加したときの自動の日付テーブル `LocalDateTable_…` など）。git で管理しているなら、この差分をコミットに入れるかをユーザーに聞く。
-- Authoring MCP がつながっていれば、「更新」「今すぐ更新」を MCP の `RefreshWithXMLA` に置き換えられる（定義だけの変更は `Calculate`、取り込みの変更は変えた表だけ `Full`）。自分で開いた Desktop だけに使う。
+- 「更新」「今すぐ更新」のあとは未保存になる。人の Desktop なら、次の読み直しの前に保存してもらう（保存で `cache.abf` も書かれる）。機械用なら `--discard-unsaved` で読み直す。保存すると Desktop が TMDL にも書く（日付の列のある表を追加したときの自動の日付テーブル `LocalDateTable_…` など）。git で管理しているなら、この差分をコミットに入れるかをユーザーに聞く。
+- Authoring MCP がつながっていれば、「更新」「今すぐ更新」を MCP の `RefreshWithXMLA` に置き換えられる（定義だけの変更は `Calculate`、取り込みの変更は変えた表だけ `Full`）。機械用の Desktop だけに使う。
 
 撮る前と、Bridge が切られているときは [references/desktop-bridge.md](references/desktop-bridge.md) を読む（撮影・色・代わりの手）。
 

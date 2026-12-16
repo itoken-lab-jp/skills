@@ -49,3 +49,5 @@ Claude Code・Codex・Cursor・GitHub Copilot・Antigravity に入ります。`-
 - 2026-11-21：二通りに読める文を、読み方が1つに決まる形に直した（事情を知らない AI に読ませて挙がった箇所）。主語や指す物の書き足しで、前後から読み取れた意図に合わせた。ユーザーの Desktop は、保存してもらい、読み直してよいと言われたら読み直してよいと明記した
 - 2026-11-25：モデルは TMDL のファイルに書くのを既定とし、開いている Desktop に MCP で書くのはユーザーが頼んだときだけにして、そのときの手順と外の変更の取り込みの落とし穴を足した。ファイルを書いてから読み直すまで Desktop で保存させない、読み直せないときやまとめて書き換えるときは Desktop を閉じてから書く、を足した。Authoring MCP の癖、エラーの出ない数字や表示のずれの見方（references/numbers-check.md）、PBIR の参照の3か所と書き換えの手順（references/pbir-refs.md）を足した
 - 2026-11-27：本文の言葉を、仕事の文書でふつうに使う漢語にそろえた（確かめる→確認する、直す→修正する、頼む→依頼する など）。手順の中身は変えていない
+- 2026-12-16：Power BI の 2026-12 の更新に合わせた。Bridge の CLI 1.1.0 の `status` が返すモデルの口（`serverName` など）を、Authoring MCP につなぐ先に使う。MCP の固定の版を 1.0.1 にし、1.0.1 で macOS が対応から外れたこと、開いている Desktop を見つけられなかった件が直ったことを書いた。外の変更の取り込みが一般提供になったこと、Microsoft の `powerbi-authoring` plugin と「Open in VS Code」をエージェントが入れない・押さないことを足した。CLI 1.1.0 の `reload` も、モデルの定義は読み直さない
+- 2026-12-16：Desktop の未保存の変更を、Desktop の持ち主で分けて扱うようにした（references/unsaved.md）。同梱のスクリプトに、エージェントが開いた Desktop を記録する `--claim`・`--release`、記録した Desktop に限り未保存でも読み直す `--discard-unsaved`、人の Desktop で保存を待つ `--wait-saved` を足した。人の Desktop の未保存は今までどおり捨てない
