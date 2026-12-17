@@ -37,6 +37,11 @@ CLI の `powerbi-desktop`（`@microsoft/powerbi-desktop-bridge-cli`、1.1.0。20
 - 管理された PC では、管理者がポリシーで Bridge を切っていることがある（`HKLM\SOFTWARE\Policies\Microsoft\Power BI Desktop` の `DesktopNamedPipeBridge` が `0`。Learn）。`status` がつながらないときは、まず `reg query "HKLM\SOFTWARE\Policies\Microsoft\Power BI Desktop" /v DesktopNamedPipeBridge` で見る。切られていれば、「Detect and reload external PBIP changes」で、保存したファイルの変更を Desktop が見つけて「Apply external changes」の帯を出す。帯は画面操作で押す（Learn。作者の環境では試していない）。2026-08 の Desktop でプレビューとして入り（「オプション」の「プレビュー機能」で入れて再起動）、2026-12 の Desktop（2.161.732.0）で一般提供になった（Power BI の 2026-12 の Feature Summary）。2026-12-16 時点の Learn はまだプレビューと書いていて、12 月の版でプレビュー機能の設定が要らなくなったかは確認していない。設定に見当たらなければ、オンのまま入っているとみて帯が出るかを見る。それも使えなければ、保存して閉じ、修正して、開き直す。
 - 外のブログや Skill に「テーマと TMDL の外からの変更は、Desktop を開き直さないと入らない」と書いたものがあるが、上の実測では読み直しで入った。古い情報より、手元の版での実測を正にする。
 
+## 互換性レベルと外の変更の帯（2026-12-17、作者の環境の Desktop 2.161.732.0 で確認。ほかの環境の 2.159.883.0 でも同じ報告）
+
+- モデルの互換性レベル（`definition/database.tmdl` の `compatibilityLevel`）が 1606 より下だと、モデルごとの読み直しを Desktop が断る（`-32505`、「この PBIP で再読み込みを有効にするには、"…\database.tmdl" のデータベース バージョンを手動で "1606" にアップグレードする必要があります」）。帯の「外部の変更を適用する」も同じ文言で断る。開くときに Desktop がレベルを上げることはない。断られたら、外で書いた変更は Desktop に入っていない。レベルを上げるかはユーザーに聞く（上げると古い Desktop で開けなくなることがある）。上げないなら、保存して閉じ、開き直してもらう。
+- 2.161 では、設定を触らなくても、外で TMDL を書いて 8 秒ほどで帯（「このプロジェクトのファイルは外部で変更されました。」）が出た。この機能（2.159 では「オプション」→「グローバル」→「プレビュー機能」の「Detect and reload external PBIP changes」。2.161.732.0 のオプションには、プレビュー機能を含めて見当たらなかった。常に効くようになったとみられる）を切っていても、帯の間の保存と同じく、外で書いたあとの保存で外の変更は消える。切ると帯が出ないぶん気付けないので、入れておく。
+
 ## 選ばない手段（2026-10-26）
 
 | 手段 | 理由 |

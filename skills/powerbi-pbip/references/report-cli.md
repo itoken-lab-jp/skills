@@ -4,7 +4,7 @@
 
 | コマンド | 使いどころ |
 | --- | --- |
-| `validate <.Report>` | 手で書いた PBIR を Desktop で開く前に検査する。誤検出があるので、警告は中身を見て判断する（2026-10-16：標準のウォーターフォールのドリルの階層（Category に複数、`active` は先頭だけ）を役割の上限超えとし、Desktop が付けたテーマのファイル名を名前の不一致とした） |
+| `validate <.Report>` | 手で書いた PBIR を Desktop で開く前に検査する。誤検出があるので、警告は中身を見て判断する（2026-10-16：標準のウォーターフォールのドリルの階層（Category に複数、`active` は先頭だけ）を役割の上限超えとし、Desktop が付けたテーマのファイル名を名前の不一致とした。2026-12-17、作者の環境の Desktop 2.161.732.0 で、条件の付いたフィルターのあるページを Desktop で複製して保存すると、複製先がフィルターの名前を引き継ぎ、`PBIR_FILTER_NAME_DUPLICATE_GLOBAL`（フィルターの名前の重複）の警告が出た。Desktop では開ける。ほかの環境の 2.159.883.0 でも同じ報告） |
 | `catalog describe <visualType>` | 標準ビジュアルの役割名・上限・必須 |
 | `formatting list-objects`・`describe-object`・`search` | 標準ビジュアルの書式のカードとプロパティ、値の型 |
 | `expr encode <値> --kind <bool・number・integer・string・color・themeColor>` | PBIR の値の書き方 |

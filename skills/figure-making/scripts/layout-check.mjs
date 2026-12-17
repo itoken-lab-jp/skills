@@ -12,7 +12,7 @@
 //   LibreOffice の場所は LAYOUT_CHECK_SOFFICE でも指定できる。
 //   確かめ用の PNG は一時フォルダーに出し、場所を出力に書く（渡す PNG を作るときは --out）。
 //   .md は、中の ```mermaid のブロックを1つずつ描く（PNG は <名前>-mermaid-1.png …）。
-// 依存: Node 22 以上と、Chrome・Edge・Chromium のどれか（npm の依存は無い）。ブラウザの場所は LAYOUT_CHECK_BROWSER でも指定できる。
+// 依存: Node 22 以上と、Chrome・Edge・Chromium のどれか（npm の依存は無い）。ブラウザの場所は LAYOUT_CHECK_BROWSER でも指定できる。起動を待つ時間は既定で 60 秒で、LAYOUT_CHECK_LAUNCH_TIMEOUT_MS（ミリ秒）で変えられる。
 //   Mermaid を描くときだけ mermaid.js が要る。--mermaid か LAYOUT_CHECK_MERMAID、近くの node_modules/mermaid、の順に探し、
 //   無ければ CDN（cdn.jsdelivr.net）から読む（図の中身は外に送らない。読むのはライブラリだけ）。
 //   Linux のコンテナや CI でブラウザがサンドボックスを使えずに起動しないときは、LAYOUT_CHECK_NO_SANDBOX=1 を付ける（root では自動で付く）。
@@ -563,20 +563,29 @@ async function main() {
   if (platform() === 'linux' && (process.getuid?.() === 0 || process.env.LAYOUT_CHECK_NO_SANDBOX)) args.unshift('--no-sandbox');
   const child = spawn(browser, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
+  let exited = null;
   child.stderr.on('data', (d) => { stderr += d; });
+  child.on('exit', (code, signal) => { exited = signal || code; });
   const cleanup = () => {
     for (const t of temps) rmSync(t, { force: true });
     try { child.kill(); } catch {}
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
   };
   try {
-    // ブラウザが開けた接続先を待つ
+    // ブラウザが開けた接続先を待つ。GitHub の Windows のランナーで、15 秒の待ちでは接続先が出ずに落ちることが続いた（起動が遅いためと推定。ランナーの中は見ていない）ので、既定で 60 秒まで待ち、先にブラウザが終わったらそこで止める
     let wsUrl = null;
-    for (let i = 0; i < 150 && !wsUrl; i++) {
+    const started = Date.now();
+    const deadline = started + (Number(process.env.LAYOUT_CHECK_LAUNCH_TIMEOUT_MS) || 60000);
+    while (!wsUrl && exited === null && Date.now() < deadline) {
       const m = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
       if (m) wsUrl = m[1]; else await new Promise((r) => setTimeout(r, 100));
     }
-    if (!wsUrl) throw new Error(`ブラウザを起動できなかった: ${browser}\n${stderr.slice(0, 400)}${/sandbox/i.test(stderr) ? '\nLinux でサンドボックスを使えない環境（コンテナ・CI）では、環境変数 LAYOUT_CHECK_NO_SANDBOX=1 を付けて走らせる。' : ''}`);
+    if (!wsUrl && exited !== null) {
+      // 'exit' は stderr を読み切る前に来ることがあるので、閉じるのを少し待ってからエラーの文に入れる
+      await Promise.race([new Promise((r) => child.stderr.once('close', r)), new Promise((r) => setTimeout(r, 1000))]);
+    }
+    if (!wsUrl) wsUrl = stderr.match(/DevTools listening on (ws:\/\/\S+)/)?.[1] || null;
+    if (!wsUrl) throw new Error(`ブラウザを起動できなかった: ${browser}（${exited === null ? `接続先が出るのを待つ時間を過ぎた: ${Math.round((Date.now() - started) / 1000)} 秒` : `ブラウザが終わった: ${exited}`}）\n${stderr.slice(0, 400)}${/sandbox/i.test(stderr) ? '\nLinux でサンドボックスを使えない環境（コンテナ・CI）では、環境変数 LAYOUT_CHECK_NO_SANDBOX=1 を付けて走らせる。' : ''}`);
     const ws = new WebSocket(wsUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ブラウザにつなげなかった')); });
     let seq = 0;

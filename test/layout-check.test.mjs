@@ -212,3 +212,31 @@ describe('layout-check', () => {
     assert.equal(r.status, 2);
   });
 });
+
+// ブラウザが起動しきらないときの止まり方。偽のブラウザ（シェルのスクリプト）を使うので Windows では飛ばす
+describe('layout-check のブラウザの起動待ち', { skip: process.platform === 'win32' ? '偽のブラウザをシェルのスクリプトで作るため' : false }, () => {
+  const fake = (name, body) => {
+    const f = path.join(tmp, name);
+    fs.writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return f;
+  };
+  const launch = (browser, extra = {}) => {
+    const f = path.join(tmp, 'launch.svg');
+    fs.writeFileSync(f, svg('<rect x="0" y="0" width="10" height="10"/>'));
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [script, f], { encoding: 'utf8', timeout: 60000, env: { ...process.env, LAYOUT_CHECK_BROWSER: browser, ...extra } });
+    return { ...r, ms: Date.now() - t0 };
+  };
+  it('ブラウザがすぐ終わったら、待ち時間を待たずに、終わったと書いて止まる', () => {
+    const r = launch(fake('exit.sh', 'echo boom >&2; exit 3'), { LAYOUT_CHECK_LAUNCH_TIMEOUT_MS: '30000' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /ブラウザが終わった: 3/);
+    assert.match(r.stderr, /boom/);
+    assert.ok(r.ms < 20000, `待ち時間を待った: ${r.ms}ms`);
+  });
+  it('接続先が出ないまま待ち時間を過ぎたら、過ぎたと書いて止まる', () => {
+    const r = launch(fake('hang.sh', 'exec sleep 30'), { LAYOUT_CHECK_LAUNCH_TIMEOUT_MS: '500' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /待つ時間を過ぎた/);
+  });
+});

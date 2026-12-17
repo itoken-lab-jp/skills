@@ -86,7 +86,7 @@ Bridge の CLI の `reload` はレポートだけを読み直し、**モデル�
 | リレーションシップ | モデルごとの読み直しのあと、帯の「今すぐ更新」（押すまで集計は前のまま） |
 | データの値（M の式の中身） | ホームの「更新」 |
 
-- **モデルごとの読み直し**は、同梱の `scripts/desktop-reload.mjs`（Node.js。Windows だけ）で行う。未保存の変更が無いと確認できなければ（応答に値が無いときも）止まり、Desktop が 2 つ以上開いていれば `--pid` を求める。`--report-only` で CLI の `reload` と同じになる。Node.js が無いときや、スクリプトが動かないときは、保存して Desktop を閉じ、開き直してもらう。
+- **モデルごとの読み直し**は、同梱の `scripts/desktop-reload.mjs`（Node.js。Windows だけ）で行う。未保存の変更が無いと確認できなければ（応答に値が無いときも）止まり、Desktop が 2 つ以上開いていれば `--pid` を求める。`--report-only` で CLI の `reload` と同じになる。Node.js が無い・動かないときは、保存して閉じ、開き直してもらう。断られたら [references/desktop-bridge.md](references/desktop-bridge.md)。
 
   ```
   node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs [--pid <pid>] [--discard-unsaved]

@@ -29,6 +29,8 @@ PBIP と開いている Desktop に届くのはローカル版だけ。両方を
 - `RefreshWithXMLA` の応答は中身が空で、成功したかは続けて流す DAX で見る。
 - Desktop を開き直すとポートが変わる（版と日付の記録は無い）。開き直したら、つなぎ直す。
 
+- `ConnectFabric` は `connection_operations` の、`DeployToFabric` は `database_operations` の操作の1つで、Fabric のワークスペースのモデルにつなぐ・配置する（1.0.1 の Windows 版・Linux 版の `tool-metadata.yaml`）。Claude Code の allow の規則は、ツール単位（`mcp__<server>__<tool>`）かサーバー単位（`mcp__<server>`・`mcp__<server>__*`）で、操作（引数）では分けられない（公式 permissions）。なので、ローカルの `Connect` のために `connection_operations` かサーバー全体を「常に許可」にすると、`ConnectFabric` も確認なしで通る。Claude Code では、この 2 つのツールもサーバー全体も常に許可にせず、承認画面では操作名を読む。Fabric につなぐのはユーザーが依頼したときだけ。
+
 ## 開いている Desktop に書くとき
 
 Microsoft の skills-for-fabric の references は「MCP がつながっていれば MCP で書く」とするが、この Skill の既定は TMDL のファイルに書く（差分が残り、Desktop と衝突しない）。
