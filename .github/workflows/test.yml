@@ -33,6 +33,8 @@ jobs:
         run: node --test test/layout-check.test.mjs
       - name: 試験（skill-authoring の形の検査）
         run: node --test test/check-skills.test.mjs
+      - name: 試験（learning-from-misses の帳面の検査）
+        run: node --test test/learning-from-misses.test.mjs
       - name: 試験（powerbi-pbip の読み直しのスクリプト）
         run: node --test test/powerbi-pbip.test.mjs
       - name: 試験（excel-read の exe）

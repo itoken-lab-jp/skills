@@ -34,9 +34,10 @@ npx skills add itoken-lab-jp/skills -g --skill generalizing-lessons
 | [data-query](docs/data-query.md) | CSV・JSON・Parquet を AI に集計させるとき。pandas のスクリプトを書かせず、DuckDB の SQL を1本走らせます。Shift_JIS の CSV も読めます。200万行の CSV の集計で pandas の約5倍の速さでした（[測り方と条件](docs/data-query.md#速さとメモリ)） |
 | [chart-making](docs/chart-making.md) | CSV や表の数字から、資料に載せるグラフの画像を AI に作らせるとき。グラフで言うことを1文で置かせ、「グラフにして」とだけ依頼しても、データの中のいちばん大きい変化を見つけて目立たせます。小さい差は、軸を絞った点や折れ線か、基準との差の棒で見せ、値の棒の軸は切りません。円グラフなどの形を指定されたら、その形で作り、読み比べにくいときだけ、読み比べやすい形を1枚添えます。出来た画像は自分で開かせ、文字化けや重なりを修正してから渡させます |
 | [exploratory-analysis](docs/exploratory-analysis.md) | データから効く手や傾向を探す、売上が落ちた原因・施策の効果・店や担当の順位を読み解くなど、データの探索と読み解きを AI に任せるとき。探す前に合格の線と範囲を書かせ、試した数を数えさせ、確認のデータを汚させず、押されても線を下げさせません。読むときは、見えている数字を、何もしなくても起きた動き・知りたい効き・偶然の振れに分けさせ、件数の少ない店が上位と下位に並ぶ順位は件数で寄せさせます |
+| [learning-from-misses](docs/learning-from-misses.md) | 調べもので新しいことが見つかった、前の結論が覆ったときに、AI に「なぜ今まで見落としていたか」を、見つけた事実でなく自分の見方の欠けとして記録させるとき。欠けの型（目）を貯め、次の問いを立てるときと、「何も無い」で閉じた過去の結果を読み直すときに当てさせます |
 
 ```
-npx skills add itoken-lab-jp/skills -g --skill excel-read pdf-read db-read data-query chart-making exploratory-analysis
+npx skills add itoken-lab-jp/skills -g --skill excel-read pdf-read db-read data-query chart-making exploratory-analysis learning-from-misses
 ```
 
 ### 文章を書かせる
