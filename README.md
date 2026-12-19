@@ -205,12 +205,15 @@ Skill は、依頼の種類に合わせて選ばれる手順書です。どの�
 |---|---|---|
 | [節目の確認リスト](docs/checkpoint-questions.md) | 件数を数えずに「終わりました」と言う、聞いた話を確認したように報告する、といった節目の外し方 | [rules/checkpoint-questions.md](rules/checkpoint-questions.md) |
 | [目的を預かる](docs/holding-the-goal.md) | 大きな目標を、依頼されていないのに小さく置き換えて返す癖。判定の厳しさは保つ | [rules/holding-the-goal.md](rules/holding-the-goal.md) |
+| [この現場で決めてあること](docs/site-decisions.md) | 決める人や記録の置き場といった現場の値が無く、節目で Skill が開かれないために、手順が途中で止まること。値を書き込んで使うひな形 | [rules/site-decisions.md](rules/site-decisions.md) |
 
 入れ方は、本文をそのまま貼るか、[agent-instructions](docs/agent-instructions.md) の Skill を入れてエージェントに「itoken-lab-jp/skills の rules/<名前>.md を指示ファイルに入れて」と依頼します（出どころと日付の印で挟むので、あとから更新できます）。`npx skills add` では入りません。
 
 [節目の確認リスト](docs/checkpoint-questions.md) は、AI が作業の節目（始める前・終えたと言う前・伝えるとき）で外しやすい所を、11項目にまとめた約1,200字の文です。試した 18 の場面では、何も入れないときに 57% だった点が、これだけで 70% になりました（Skill 35本を入れると 83%、両方で 86%。2026年11月16日、Claude Code）。
 
 [目的を預かる](docs/holding-the-goal.md) は、大きな目標の相談を受けたときの構えを書いた約400字の文です。大きすぎる目標を相談する場面で、入れないときは9回のうち8回が最初の返事で目標を置き換え、入れると12回のうち11回がそのまま受けました（2026年11月20日、Claude Code）。
+
+[この現場で決めてあること](docs/site-decisions.md) は、決める人・聞かずに打ってよい手・記録の置き場・節目で開く Skill を、プロジェクトの指示ファイルに6行で書くひな形です。6つの場面で、Skill 8本だけのときに 174点のうち 141点だった点が、書き込んだ6行を足すと 162点になりました（罠の無い2つの場面は 34点と33点で変わらず。2026年12月19日、Claude Code のサブエージェントでの再現）。
 
 ### サブエージェントの定義（agents/）
 
