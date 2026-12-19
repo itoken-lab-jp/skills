@@ -2,9 +2,23 @@
 
 日本語の仕事で AI エージェントを使うときの Skill 集です。日本語の文章を書かせる、Excel や PDF の帳票を読ませる、といった作業の手順と道具が入っています。AI が作ったものを見直させる手順もあります。Skill は、エージェントが作業に合わせて読み込む手順書（`SKILL.md` と、付属の資料・スクリプトのフォルダー）です。共通の形式（[Agent Skills](https://agentskills.io/specification)）のため、Claude Code・Codex・Cursor・GitHub Copilot・Antigravity・Kiro で同じものを使えます。Skill は今後もこのリポジトリに追加します。
 
+## まず入れるもの
+
+Skill を入れる前に、AI が毎回読む指示ファイル（`CLAUDE.md`・`AGENTS.md`）を整えておくと、ほかの Skill が効きやすくなります。AI の答えが一般論になる原因の多くは、決める人や記録の置き場といった現場の事情を AI が知らないことだからです。作業は AI に任せられます。プロジェクトのフォルダーでエージェントを開き、次の1行を渡します。
+
+```
+https://raw.githubusercontent.com/itoken-lab-jp/skills/main/docs/rules-setup.md を読み、その手順で指示ファイルを整えてください。
+```
+
+エージェントは、今の指示ファイルの量を測り、リポジトリから読み取れた現場の事情だけを書いて、残り（決める人、聞かずに実行してよい操作、記録の置き場）と、AI の困りごとを質問にして返します。指示ファイルに入るのは、答えた現場の事情の数行と、案内の1行だけです。節目の確認などの長い文は、Skill [working-habits](docs/working-habits.md) として入り、案内の1行から毎回読まれます。そのため、指示ファイルが既に長い場合でも入れられます。自分のすべての作業に効かせるか、そのリポジトリで共有するかは、エージェントが質問します。
+
+手順の中身は [docs/rules-setup.md](docs/rules-setup.md) にあります。Skill を使えないツール向けに、同じ文を指示ファイルに直接入れる形も残しています（下の「指示ファイルに入れる文（rules/）」）。
+
 ## Skill の一覧
 
 やりたいことごとに並べています。1本ずつでも使えます。それぞれの見出しの下のコマンドで、その目的の Skill をまとめて入れられます（入れ方の詳しい説明は下の「入れ方」）。
+
+どの依頼でも最初に読む Skill working-habits は、ここには並べていません。入れ方は先頭の「まず入れるもの」です。
 
 ### よくある仕事から探す
 
@@ -207,7 +221,7 @@ Skill は、依頼の種類に合わせて選ばれる手順書です。どの�
 | [目的を預かる](docs/holding-the-goal.md) | 大きな目標を、依頼されていないのに小さく置き換えて返す癖。判定の厳しさは保つ | [rules/holding-the-goal.md](rules/holding-the-goal.md) |
 | [この現場で決めてあること](docs/site-decisions.md) | 決める人や記録の置き場といった現場の値が無く、節目で Skill が開かれないために、手順が途中で止まること。値を書き込んで使うひな形 | [rules/site-decisions.md](rules/site-decisions.md) |
 
-入れ方は、本文をそのまま貼るか、[agent-instructions](docs/agent-instructions.md) の Skill を入れてエージェントに「itoken-lab-jp/skills の rules/<名前>.md を指示ファイルに入れて」と依頼します（出どころと日付の印で挟むので、あとから更新できます）。`npx skills add` では入りません。
+節目の確認リストと目的を預かるの2枚は、Skill [working-habits](docs/working-habits.md) としても配っています（中身は同じ。指示ファイルには案内の1行だけを入れる形で、入れ方は先頭の「まず入れるもの」）。指示ファイルに直接入れる場合の入れ方は、本文をそのまま貼るか、[agent-instructions](docs/agent-instructions.md) の Skill を入れてエージェントに「itoken-lab-jp/skills の rules/<名前>.md を指示ファイルに入れて」と依頼します（出どころと日付の印で挟むので、あとから更新できます）。`npx skills add` では入りません。
 
 [節目の確認リスト](docs/checkpoint-questions.md) は、AI が作業の節目（始める前・終えたと言う前・伝えるとき）で外しやすい所を、11項目にまとめた約1,200字の文です。試した 18 の場面では、何も入れないときに 57% だった点が、これだけで 70% になりました（Skill 35本を入れると 83%、両方で 86%。2026年11月16日、Claude Code）。
 
