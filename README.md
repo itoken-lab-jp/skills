@@ -161,11 +161,11 @@ npx skills add itoken-lab-jp/skills -g --skill noticing-anomalies summary-certai
 
 | 名前（説明へのリンク） | 使う場面 |
 |---|---|
-| [session-handoff](docs/session-handoff.md) | 同じリポジトリを何体ものエージェントや翌日のセッションが触るとき。並行している作業を見てから worktree を切らせ、続きを票と PR のコメントに「作業中／手放した」つきで残させ、拾う側には別のセッションの書きかけを人に確認してから触らせます |
+| [parallel-sessions](docs/parallel-sessions.md) | 同じリポジトリを何体ものエージェントや翌日のセッションが触るとき。並行している作業を見てから worktree を切らせ、続きを票と PR のコメントに「作業中／手放した」つきで残させ、拾う側には別のセッションの書きかけを人に確認してから触らせます |
 | [delegating-work](docs/delegating-work.md) | AI に仕事をサブエージェントや別のエージェントへ任せさせるとき。任せるかの線、依頼文に書くこと（終わりの判定・テストを緩めさせない・報告の形）、返ってきた「完了」の確認方法、夜通し回す仕事の任せ方 |
 
 ```
-npx skills add itoken-lab-jp/skills -g --skill session-handoff delegating-work
+npx skills add itoken-lab-jp/skills -g --skill parallel-sessions delegating-work
 ```
 
 ### 仕事の方法を言葉にして残す

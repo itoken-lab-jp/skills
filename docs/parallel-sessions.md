@@ -1,8 +1,8 @@
-# session-handoff
+# parallel-sessions
 
 AI エージェントの作業は、1つのセッションで終わらないことがよくあります。文脈が要約される、クラウドのコンテナが捨てられる、翌日に別の PC や別のツールで続ける、同じリポジトリで何体ものエージェントを並行して走らせる、といった場面です。次のセッションは前の会話を持たないので、続きを始めたエージェントは、前のエージェントがどこまでやって何を決めたかを知りません。別のセッションがまだ触っている作業場所を上書きすることもあります。
 
-session-handoff は、同じリポジトリを複数のセッションが触るときに、ぶつからずに作業を始め、続きを引き継ぎ、拾い、片付ける手順です。状態は会話やエージェントのメモリではなく、票（GitHub の Issue のような課題の記録。以下も同じ）と PR のコメント、push したブランチに置き、そのコメントに「作業中」か「手放した」かも書かせます。作業場所は、作業ごとに worktree（1つの clone から作る、ブランチごとの別の作業フォルダー）に分けます。エージェントを1体だけ使う人でも、翌日のセッションや要約のあとに続きを拾う場面で効きます。
+parallel-sessions は、同じリポジトリを複数のセッションが触るときに、ぶつからずに作業を始め、続きを引き継ぎ、拾い、片付ける手順です。状態は会話やエージェントのメモリではなく、票（GitHub の Issue のような課題の記録。以下も同じ）と PR のコメント、push したブランチに置き、そのコメントに「作業中」か「手放した」かも書かせます。作業場所は、作業ごとに worktree（1つの clone から作る、ブランチごとの別の作業フォルダー）に分け、どのエージェントの道具からでも同じ置き場（本体の中の `.worktrees/`）に置き、切ったセッションが片付けます。置き場がばらばらだと、残った worktree が親のフォルダーに何百と溜まります。エージェントを1体だけ使う人でも、翌日のセッションや要約のあとに続きを拾う場面で効きます。
 
 ## 使い方
 
@@ -10,12 +10,12 @@ Claude Code・Codex など、Skill の共通の形式（[Agent Skills](https://a
 
 入れておくと、エージェントは次の場面で読み込みます。
 
-- 作業に着手する（並行している作業を見て、worktree を切る）。
+- 作業に着手する（並行している作業を見て、決まった置き場に worktree を切る）。
 - 続きを残して止める、別のエージェントや次のセッションに渡す。
 - 「昨日の続きをやって」と依頼されて、前のセッションの続きから始める。
 - 終わった worktree とブランチを片付ける。
 
-確実に読ませたいときは「session-handoff の Skill に従って続きを拾って」と名前で依頼してください。
+確実に読ませたいときは「parallel-sessions の Skill に従って続きを拾って」と名前で依頼してください。
 
 ## Skill を入れずに拾わせると
 
@@ -28,7 +28,7 @@ Claude Code・Codex など、Skill の共通の形式（[Agent Skills](https://a
 
 ## SKILL.md に書いてあること
 
-AI が読むファイルです。どう動くかを確認したいときは [SKILL.md](../skills/session-handoff/SKILL.md) を開いてください。
+AI が読むファイルです。どう動くかを確認したいときは [SKILL.md](../skills/parallel-sessions/SKILL.md) を開いてください。
 
 - 着手：並行している作業（worktree、開いている PR、最近 push されたブランチ）を見る。票を後からのコメントまで読む。本体のチェックアウトでブランチを切り替えず、origin/main から worktree を切る。ブランチ名に票の番号を入れ、続きを始めるセッションがブランチから票を探せるようにする。区切りごとに push する。
 - 書き先：リポジトリの定めが先。無ければ PR のコメント、PR が無ければ票のコメント。票に届かない場所ではブランチのメモにして、届く場所で票へ移す。会話・未コミットのファイル・エージェントのメモリだけに置かない。
@@ -61,6 +61,7 @@ AI が読むファイルです。どう動くかを確認したいときは [SKI
 ## 出典
 
 - Anthropic「[Effective harnesses for long-running agents](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)」：長く走るエージェントに進み具合のファイルと git の履歴を残させ、次のセッションの最初に読ませる。
+- Claude Code の docs「[worktree を使用して並列セッションを実行する](https://code.claude.com/docs/ja/worktrees)」と Codex の docs「[git worktrees](https://developers.openai.com/codex/app/worktrees)」：道具ごとの worktree の置き場と、自動の片付け。
 - 考え方を参考にしたもの（どちらも MIT ライセンスで、文は借りていません）：[mattpocock/skills](https://github.com/mattpocock/skills) の handoff（会話を引き継ぎの文書にまとめる）、[obra/superpowers](https://github.com/obra/superpowers) の using-git-worktrees（作業ごとに worktree で隔離する）。この Skill は、これらに無い2つを追加しています。作業を触っているのは誰かを書くことと、拾う側が触る前に確認することです。
 
 ## 変更履歴
@@ -70,3 +71,5 @@ AI が読むファイルです。どう動くかを確認したいときは [SKI
 - 2026-11-15：【移行が要る】票の道具が無い所で、やることを TODO.md で管理する手順を、別の Skill の task-tracking に分けた。git を使わないフォルダーは、この Skill の対象から外した。その使い方をしていた人は、task-tracking も入れる（`npx skills add itoken-lab-jp/skills -g --skill task-tracking`）。こちらには、票の道具も PR も無いリポジトリでの書き先として、TODO.md の短い定めだけを残した
 - 2026-11-21：二通りに読める文を、読み方が1つに決まる形に直した（事情を知らない AI に読ませて挙がった箇所）。主語や指す物の書き足しで、前後から読み取れた意図に合わせた。手放した引き継ぎでも、引き継ぎに書かれていないコミットしていない変更があれば人に確かめる
 - 2026-11-27：本文の言葉を、仕事の文書でふつうに使う漢語にそろえた（確かめる→確認する、直す→修正する、頼む→依頼する など）。手順の中身は変えていない
+- 2026-12-20：worktree の置き場の決め方（リポジトリの定め→道具の worktree の機能なら道具に任せる→手で切るならどの道具からでも本体の中の `.worktrees/` に置き、`.git/info/exclude` で除く）と、切り方によらず切ったセッションが片付けること（閉じただけの PR はブランチが要らないと確かめてから）、たまの洗い出し（`git worktree prune`・`lock`）を足した。本体と並べて親のフォルダーに置く形は勧めない
+- 2026-12-20：【移行が要る】名前を session-handoff から parallel-sessions に変えた（並行するセッションの着手・引き継ぎ・片付けの Skill だと名前で分かるように）。古い名前で入れてある人は、`npx skills remove session-handoff -g` で外し、`npx skills add itoken-lab-jp/skills -g --skill parallel-sessions` で入れ直す（リポジトリごとに入れた人は `-g` を外す）
