@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const script = path.join(root, 'skills/japanese-writing/scripts/check.mjs');
-const { check } = await import(pathToFileURL(script).href);
+const { check, subjects } = await import(pathToFileURL(script).href);
 
 const kinds = (t, o) => check(t, o).map((x) => x.kind);
 const msgs = (t, kind, o) => check(t, o).filter((x) => x.kind === kind).map((x) => x.msg);
@@ -342,5 +342,56 @@ describe('和語への言い換え（wago）', () => {
     assert.deepEqual(wago(t, article), ['確かめる:1', '直す:1']);
     assert.deepEqual(wago(t, { spoken: true }), []);
     assert.deepEqual(wago(t, { article: true, spoken: true }), []);
+  });
+});
+
+describe('短い主語の後', () => {
+  const list = (t) => subjects(t).map((x) => `${x.no} ${x.msg}`);
+  it('省ける読点は、直した文を並べて 1 か所ずつ出す（箇条書きの経緯も見る）', () => {
+    const r = list('- 8:50　岡が、再起動を指示。\n- 9:10　村井さんが、記録を確認。\n');
+    assert.equal(r.length, 2);
+    assert.match(r[0], /^1 読点を省く：岡が、再起動を指示 → 岡が再起動を指示$/);
+    assert.match(r[1], /^2 読点を省く/);
+    assert.equal(list('| 8:50 | 岡が、再起動を指示 |\n').length, 1);
+  });
+  it('主語が直後の動作をした人に見える並びは、読点の有無によらず、だれの動作かを尋ねる', () => {
+    for (const t of ['村井が先月に解約した5社の例を使い、対象を確認。\n', '村井が、先月に解約した5社の例を使い、対象を確認。\n']) {
+      const r = list(t);
+      assert.equal(r.length, 1);
+      assert.match(r[0], /「解約した」のは村井か.*「先月に解約した5社の例を」の側を前に/);
+      assert.doesNotMatch(r[0], /読点を省く/);
+    }
+  });
+  it('読点を省くと「〜が〜が」と続く文は、主語を述語の前に移すように出す', () => {
+    const r = list('堤が、同じ不具合が8月以前の解約に及んでいないかを調査。\n');
+    assert.equal(r.length, 1);
+    assert.match(r[0], /「〜が」が続く.*「堤が」を述語の前に移す/);
+  });
+  it('長い主語、逆接の「が、」、引用、「〜した場合・理由」は拾わない', () => {
+    assert.deepEqual(list('昨日から休んでいた担当の岡が、指示した。\n'), []);
+    assert.deepEqual(list('確認しましたが、異常はありません。検討したが、見送った。急ぎですが、お願いします。\n'), []);
+    assert.deepEqual(list('> 岡が、指示した。\n'), []);
+    assert.deepEqual(list('村井が鍵を落とした場所は不明です。行が不足した場合は止まります。\n'), []);
+    assert.deepEqual(list('岡が再起動を指示した。村井が10月28日に決定した対策は、次の2点です。\n'), []);
+    assert.deepEqual(list('岡が点検した後、報告。岡が点検した結果、異常なし。村井が出社した時、電源は切れていた。\n'), []);
+  });
+  it('「〜した後・結果・時」の前の主語の読点は、省く側で出す', () => {
+    const r = list('岡が、点検した後に報告。\n');
+    assert.equal(r.length, 1);
+    assert.match(r[0], /読点を省く/);
+  });
+  it('読点の後ろに来る短い主語も拾う', () => {
+    const r = list('翌朝、岡が、再起動を指示。\n');
+    assert.equal(r.length, 1);
+    assert.match(r[0], /読点を省く：岡が、再起動を指示/);
+  });
+  it('コマンドでは、ほかの指摘の後に節を分けて出し、--spoken では出さない', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jw-'));
+    const f = path.join(dir, 'a.md');
+    fs.writeFileSync(f, '岡が、再起動を指示。\n');
+    const go = (...a) => spawnSync(process.execPath, [script, f, ...a], { encoding: 'utf8' }).stdout;
+    assert.match(go(), /== 短い主語の後：1 か所/);
+    assert.doesNotMatch(go('--spoken'), /短い主語の後/);
+    fs.rmSync(dir, { recursive: true });
   });
 });

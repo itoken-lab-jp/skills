@@ -26,6 +26,8 @@
 //            文頭の接続詞・指示語の少なさ、否定で終わる文の割合、「だけ・のみ」の割合、理由の「ので」と「ため」の数、短い文の読点、「〜ました。」の割合を、文章全体の数字で出す。8 段落以上の文章では「〜は」で始まる段落の割合も出す
 //   wago     文書で使う漢語や既にある用語を、和語に言い換えた語（「確かめる」「直す」「足す」「道具」など）。語ごとに最初の行と件数を出す。
 //            --article でも出す（README の説明文も対象）。話し言葉に寄せる記事・チャットは --spoken を付けて止める。出どころは references/sources.md
+//   最後の「短い主語の後」：省ける読点（「岡が、指示した」）と、主語が直後の動作をした人に見える並び（「岡が解約した5社に電話」）。
+//            行番号だけの 1 行では直されなかったため、該当する文と直し方を 1 か所ずつ出す。--spoken では出さない
 //   --article のときだけ：
 //   flat     同じ長さの文が並ぶ（5 文以上の段で、文の長さのばらつきが小さい。2026-10 の記事の比較では強く出たが、2026-11-14 の実測では人と AI を分けなかった。記事向けの目安として残す）
 //   ending   同じ文末が 3 文続く
@@ -461,6 +463,39 @@ function isMain() {
   }
 }
 
+// 短い主語（漢字・カタカナの 1〜6 字）。「岡と村井」「村井さん」も主語とみなす。人かどうかは見分けない。
+// 長い名詞句の末尾を拾わないように、文頭か、空白・コロン・読点の後に限る
+const WHO = '[一-龯々ァ-ヶー]{1,6}(?:さん|氏|様)?(?:と[一-龯々ァ-ヶー]{1,6}(?:さん|氏|様)?)?';
+const SUBJECT = new RegExp(`(?:^|[\\s　：:、])(${WHO})が(、?)(.+)$`);
+// 主語の直後の「〜した＋名詞」。「〜した場合」「〜した理由」のように、名詞の側が文の骨組みになるものと、
+// 「村井が決定した対策は」のように、主語が本当にその動作をしていて、名詞が次の主題・主語になるものは除く
+const MODIFIER = /^([^。、]{0,24}?(?:した|った|いた|んだ|れた|げた|ている|(?<!対)する))\s?([一-龯ァ-ヶ0-9０-９][^。、]*)/;
+const FRAME = /^(?:場合|場所|理由|経緯|時刻|時点|時期|期間|予定|処理|動作|機能|結果|こと|とき|時(?!計)|後(?![任継半])|際|ため|まま|[^はがをにでとへの]*[はが])/;
+
+/** 短い主語の後を 1 か所ずつ出す。読点を省ける文と、主語が直後の動作をした人に見える文 */
+export function subjects(text) {
+  const out = [];
+  for (const { no, text: line } of bodyLines(text)) {
+    const t = line.trim().replace(/\*\*|`/g, '');
+    if (!t || /^[>#]/.test(t)) continue;
+    for (const s of t.split(/[。|]/)) {
+      const m = s.match(SUBJECT);
+      if (!m) continue;
+      const [, who, comma, rest] = m;
+      const mod = rest.match(MODIFIER);
+      if (mod && !FRAME.test(mod[2])) {
+        const verb = mod[1].replace(/^.*[をにがでは]/, '');
+        out.push({ no, msg: `「${verb}」のは${who}か：${head(`${who}が${comma}${rest}`)} → 別の人なら語順を変え、「${head(mod[1] + mod[2].match(/^[^をでに]*[をでに]?/)[0])}」の側を前に出して「${who}が」を述語の前に置く` });
+      } else if (comma && /^[^、。「]{1,30}(?<![だすた])が/.test(rest)) {
+        out.push({ no, msg: `「〜が」が続く：${head(`${who}が、${rest}`)} → 読点を省き、「${who}が」を述語の前に移す` });
+      } else if (comma) {
+        out.push({ no, msg: `読点を省く：${head(`${who}が、${rest}`)} → ${head(`${who}が${rest}`)}` });
+      }
+    }
+  }
+  return out;
+}
+
 if (isMain()) {
   const args = process.argv.slice(2);
   const files = [];
@@ -505,6 +540,11 @@ if (isMain()) {
       const found = check(text, { maxLength, article, spoken });
       console.log(`== ${f}：確認箇所 ${found.length} 件`);
       for (const line of describe(found)) console.log(`  ${line}`);
+      const who = spoken ? [] : subjects(text);
+      if (who.length) {
+        console.log(`== 短い主語の後：${who.length} か所。1 か所ずつ「直す・残す」を決め、直す文だけを書き換える`);
+        for (const x of who) console.log(`  ${x.no}: ${x.msg}`);
+      }
     }
   }
 }
