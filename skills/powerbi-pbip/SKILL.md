@@ -5,7 +5,11 @@ description: AI から Power BI Desktop のレポートとセマンティック�
 
 # AI から Power BI Desktop を操作する
 
-PBIP は Power BI Desktop の保存形式の一つで、レポートとモデルをテキストのフォルダーに分けて保存する（`<名前>.pbip`、`<名前>.Report/`、`<名前>.SemanticModel/`）。レポートの中身が PBIR（JSON）、モデル（セマンティックモデル）の中身が TMDL。Desktop は Windows だけで動く。ここに書いた道具の版と動きは 2026-10 時点で、どれもプレビューを含む。
+PBIP は Power BI Desktop の保存形式の一つで、レポートとモデルをテキストのフォルダーに分けて保存する（`<名前>.pbip`、`<名前>.Report/`、`<名前>.SemanticModel/`）。レポートの中身が PBIR（JSON）、モデル（セマンティックモデル）の中身が TMDL。Desktop は Windows だけで動く。版と動きは2026-10時点で、どれもプレビューを含む。
+
+## 手順の重さを、変更に合わせる
+
+ファイル1か所で済み、値が変わらない変更（表示形式、説明、題や色）は、修正して差分を見たら終わり。レポートは `validate` が使えれば通す。Desktop で開いていると分かれば、先に保存してもらう。返事は、何をどう変えたかと、「Desktop で開いているなら、保存せずに閉じて開き直すと反映される（保存すると消えることがある。未保存の編集があれば先に知らせて）」の2文ほどにする。下の手順は、値・構造に及ぶ変更と、Desktop を動かすときに当てる。
 
 ## 始める前に確認する
 
@@ -16,22 +20,20 @@ PBIP は Power BI Desktop の保存形式の一つで、レポートとモデル
 
 ## 手段の順
 
-速くて外れにくい順に、届く一番上を使う。
+届く一番上を使う。
 
 1. **PBIP のファイルを直接修正する**（PBIR の JSON、TMDL）。レポートを修正したら、レポートの CLI（`@microsoft/powerbi-report-authoring-cli` の `powerbi-report-author validate <名前>.Report`）で検査する。
 2. **開いている Desktop に読み直させて撮る。** Desktop Bridge の CLI（`@microsoft/powerbi-desktop-bridge-cli` の `powerbi-desktop`）の `status`・`reload`・`screenshot`。モデルの変更は、下の「Desktop に入れる」のモデルごとの読み直しが要る。
 3. **MCP でモデルを読む・DAX を流す・取り込み直す。** Power BI Authoring MCP（`@microsoft/powerbi-modeling-mcp`）。モデルを書くのは 1 のファイルにする。
 4. **画面操作。** 撮影に写らないもの（書式ペイン、クリック・ホバー・ドリル、ホームの「更新」）だけ。
 
-メジャーを足して値を確認する依頼は、下の「値を確認する」の 1〜4 の順に進める。
-
 ## 守ること
 
 - **未保存の変更は、Desktop の持ち主で扱いを分ける。** 読み直しは未保存の変更を確認なしに捨てる（2026-10-07）。未保存の印では、人の編集か機械の「更新」・MCP かを見分けられない。自分で開いて記録した（`--claim`）機械用の Desktop なら捨てて読み直してよい。人の Desktop では捨てず、聞かずに読み直し・取り込み直し（`RefreshWithXMLA` など）をしない。書く前に保存を待つ（`--wait-saved`）。読み直す前、Desktop を開く前は [references/unsaved.md](references/unsaved.md) を読む。
 - **モデルは TMDL のファイルに書く**。Desktop に MCP で書くのは依頼されたときだけにし、先に [references/authoring-mcp.md](references/authoring-mcp.md) を読む。
-- **Authoring MCP の EULA は、エージェントが受け入れない。** npm 版は EULA を受け入れるまでほかのツールを止める。`accept_eula` を呼ぶ・`--accept-eula` や `PBI_MODELING_MCP_ACCEPT_EULA` を付けるのは、ユーザーが条文を読んで同意すると自分の言葉で書いたときだけ。MCP が設定に無ければ、エージェントが自分で追加せず（MCP を登録する Microsoft の plugin も入れない）、入れるかをユーザーに聞く。それまでは Desktop の DAX クエリ ビューを使う。
+- **Authoring MCP の EULA は、エージェントが受け入れない。** npm 版は EULA を受け入れるまでほかのツールを止める。`accept_eula` を呼ぶ・`--accept-eula` や `PBI_MODELING_MCP_ACCEPT_EULA` を付けるのは、ユーザーが条文を読んで同意すると自分の言葉で書いたときだけ。MCP が設定に無ければ、エージェントが自分で追加せず（MCP を登録する Microsoft の plugin も入れない）、入れるかをユーザーに聞く。
 - **MCP の書き込みの確認に頼らない。** 既定は `--readwrite` で、確認は出ない。書き込む前に、対象のモデルと操作をユーザーに示す。読むだけなら `--readonly` で起動する。
-- **npm の道具は版を固定する**（`npx -y @microsoft/powerbi-modeling-mcp@1.0.1 --start` のように）。0.x の CLI は形が変わりうる。Learn の例の `@latest` は写さない。
+- **npm の道具は版を固定する**（`npx -y @microsoft/powerbi-modeling-mcp@1.0.1 --start` のように）。Learn の例の `@latest` は写さない。
 
 ## PBIP を修正するとき
 
@@ -44,7 +46,7 @@ PBIP は Power BI Desktop の保存形式の一つで、レポートとモデル
 
 ## モデルを書く（DAX・M・TMDL）
 
-- 表ごとに `definition/tables/<表>.tmdl`。メジャーは、集計する列のある表（前年比なら金額の列のある表）のファイルに `measure 名前 = 式` で書き、`formatString`（`0.0%`、`#,0` など）を付ける。説明は `///` の行に書く。
+- 表ごとに `definition/tables/<表>.tmdl`。メジャーは、集計する列のある表のファイルに `measure 名前 = 式` で書き、`formatString`（`0.0%`、`#,0` など）を付ける。説明は `///` の行に書く。
 - 追加した物には `lineageTag` を書かず、ほかの物の `lineageTag` を写さない（保存のときに Desktop が付ける）。
 - M でエラーの行を捨てる（`Table.RemoveRowsWithErrors` など）と、何が落ちたかが見えなくなる。依頼されない限り使わず、エラーは修正する。
 - 書き方は、`https://github.com/microsoft/skills-for-fabric/blob/v0.3.20/skills/semantic-model-authoring/references/`（MIT）の要る所だけ読む。DAX は `dax-guidelines.md`、遅いメジャーは `dax-perf-decision-guide.md`、TMDL の書式は `tmdl-guidelines.md`。
@@ -86,14 +88,14 @@ Bridge の CLI の `reload` はレポートだけを読み直し、**モデル�
 | リレーションシップ | モデルごとの読み直しのあと、帯の「今すぐ更新」（押すまで集計は前のまま） |
 | データの値（M の式の中身） | ホームの「更新」 |
 
-- **モデルごとの読み直し**は、同梱の `scripts/desktop-reload.mjs`（Node.js。Windows だけ）で行う。未保存の変更が無いと確認できなければ（応答に値が無いときも）止まり、Desktop が 2 つ以上開いていれば `--pid` を求める。`--report-only` で CLI の `reload` と同じになる。Node.js が無い・動かないときは、保存して閉じ、開き直してもらう。断られたら [references/desktop-bridge.md](references/desktop-bridge.md)。
+- **モデルごとの読み直し**は、同梱の `scripts/desktop-reload.mjs`（Node.js。Windows だけ）で行う。未保存の変更が無いと確認できなければ（応答に値が無いときも）止まり、Desktop が 2 つ以上開いていれば `--pid` を求める。Node.js が無い・動かないときは、保存して閉じ、開き直してもらう。断られたら [references/desktop-bridge.md](references/desktop-bridge.md)。
 
   ```
   node <この SKILL.md のあるフォルダー>/scripts/desktop-reload.mjs [--pid <pid>] [--discard-unsaved]
   ```
 
-- 「更新」「今すぐ更新」のあとは未保存になる。人の Desktop なら、次の読み直しの前に保存してもらう（保存で `cache.abf` も書かれる）。機械用なら `--discard-unsaved` で読み直す。保存すると Desktop が TMDL にも書く（日付の列のある表を追加したときの自動の日付テーブル `LocalDateTable_…` など）。git で管理しているなら、この差分をコミットに入れるかをユーザーに聞く。
-- Authoring MCP がつながっていれば、「更新」「今すぐ更新」を MCP の `RefreshWithXMLA` に置き換えられる（定義だけの変更は `Calculate`、取り込みの変更は変えた表だけ `Full`）。機械用の Desktop だけに使う。
+- 「更新」「今すぐ更新」のあとは未保存になる。人の Desktop なら、次の読み直しの前に保存してもらう。機械用なら `--discard-unsaved` で読み直す。保存すると Desktop が TMDL にも書く（自動の日付テーブル `LocalDateTable_…` など）。git で管理しているなら、この差分をコミットに入れるかをユーザーに聞く。
+- 機械用の Desktop なら、「更新」「今すぐ更新」を MCP の `RefreshWithXMLA` に置き換えられる（種類の選び方は references/authoring-mcp.md）。
 
 撮る前と、Bridge が切られているときは [references/desktop-bridge.md](references/desktop-bridge.md) を読む（撮影・色・代わりの手）。
 

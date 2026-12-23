@@ -10,6 +10,8 @@ Windows には、スクリプトのファイルを UTF-8 として読まない�
 - **cmd（.bat・.cmd）**：ファイルをコンソールのコードページで読む。日本語の Windows では cp932（Shift_JIS）。UTF-8 で書いた日本語のパスは化けて「見つからない」になる。先頭に `chcp 65001` を追加しても直らない（cmd は読みながら位置を数え直すので、多バイトの行のあとで行がずれ、`'rshell' is not recognized` のような断片の実行になる）。
 - **Windows PowerShell 5.1（`powershell.exe`）**：BOM の無い .ps1 を ANSI のコードページ（日本語の Windows では cp932）で読む。日本語の文字列が化け、引用符を巻き込んで構文エラーになることもある。Windows 10・11 の標準で、右クリックの「PowerShell で実行」、タスクスケジューラー、社内の PC で動くのはこちら。PowerShell 7（`pwsh`）は BOM が無くても UTF-8 で読むので、7 で試して通っても 5.1 での壊れ方は見えない。
 
+Linux・Mac だけで動かすスクリプト（`.sh`、cron で回すもの）には、この手順は要らない。ふつうの UTF-8（BOM 無し）と LF で書いて終わりにし、返事にも文字コードや Windows の話を足さない。
+
 ## 書くとき
 
 1. **誰がどの読み手で動かすかを決める。** 依頼に「PowerShell 7 だけ」と無ければ、.ps1 は 5.1 でも動くように書く。配る・タスクスケジューラーで回す・別の PC で使うなら、なおさら。.bat は必ず cmd が読む。
@@ -18,7 +20,7 @@ Windows には、スクリプトのファイルを UTF-8 として読まない�
 4. **.bat に日本語を入れるなら、次のどちらかにする。**
    - 処理を BOM 付き UTF-8 の .ps1 に置き、.bat は ASCII だけの呼び出し役にする：`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backup.ps1"` と `exit /b %ERRORLEVEL%`。どの言語の Windows でも動く。日本語のパスは .ps1 の中に書く。
    - .bat のまま書くなら、動かす PC のコンソールのコードページ（`chcp` で出る番号。日本語の Windows は 932）で保存する。`chcp 65001` は使わない。別の言語の Windows に持って行くと壊れることを、渡すときに書く。
-5. **BOM は Windows の読み手に渡すファイルにだけ付ける。** Linux・Mac で動かす .sh や、先頭に `#!` を書くファイルに付けると、`#!` が読まれず「No such file or directory」になる。両方で動かす .ps1（PowerShell 7 は Linux・Mac でも BOM 付きを読む）は BOM 付きでよい。
+5. **BOM は Windows の読み手に渡すファイルにだけ付ける。** 先頭に `#!` を書くファイルに付けると、`#!` が読まれず「No such file or directory」になる。両方で動かす .ps1（PowerShell 7 は Linux・Mac でも BOM 付きを読む）は BOM 付きでよい。
 6. **パスは置き場から組み立てる。** .bat は `%~dp0`、.ps1 は `$PSScriptRoot` を基準にすると、タスクスケジューラーの作業フォルダーに左右されない。
 
 ## 保存のしかた
