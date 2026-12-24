@@ -3,7 +3,8 @@
 //   node check.mjs <文章.md|.txt> [...] [--article] [--spoken] [--max-length 100]
 //   --spoken     話し言葉に寄せる文（記事・エッセイ・チャット）で、wago を出さない
 //   --article    読み物（記事・ブログ・README の説明文）向けの flat・ending・aiword も出す。業務の文書では出さない
-//   終了コード：0 は読めた（確認箇所の件数に関わらず）。1 は読めないファイル・UTF-8 でない文字（文字化け）・使い方の誤り。
+//   終了コード：0 は読めた（確認箇所の件数に関わらず）。1 は読めないファイル・UTF-8 でない文字（文字化け）・使い方の誤りと、
+//               「短い主語の後」が残ったとき（書いた後に直し忘れないため。--spoken では出さない）。
 //
 // もとは、記事の口調を整えるために作った検査（2026-10-03）。記事の見比べで、決まり文句の一覧は負けた文にほとんど当たらず、
 // 残った臭さは組み方の層にあった（repeat・flat・ending・hidden）。語と書き方の型（aiword・format）は textlint の 2 つのプリセットを
@@ -467,6 +468,9 @@ function isMain() {
 // 長い名詞句の末尾を拾わないように、文頭か、空白・コロン・読点の後に限る
 const WHO = '[一-龯々ァ-ヶー]{1,6}(?:さん|氏|様)?(?:と[一-龯々ァ-ヶー]{1,6}(?:さん|氏|様)?)?';
 const SUBJECT = new RegExp(`(?:^|[\\s　：:、])(${WHO})が(、?)(.+)$`);
+// 「営業の相川が、」のように所属を付けた主語は、読点があるときだけ見る。「本件の原因が、」のように、人でない語で終わるものは除く
+const BELONG = new RegExp(`(?:^|[\\s　：:、])([一-龯々ァ-ヶー]{1,4}の${WHO})が(、)(.+)$`);
+const THING = /(?:原因|要因|理由|誤り|不備|不具合|障害|影響|範囲|対象|処理|作業|設定|表示|画面|内容|結果|状況|状態|件数|金額|合計|割合|数|額|率|日|時間|期限|予定|方法|手順|機能|資料|書類|一覧|商品|荷物)$/;
 // 主語の直後の「〜した＋名詞」。「〜した場合」「〜した理由」のように、名詞の側が文の骨組みになるものと、
 // 「村井が決定した対策は」のように、主語が本当にその動作をしていて、名詞が次の主題・主語になるものは除く
 const MODIFIER = /^([^。、]{0,24}?(?:した|った|いた|んだ|れた|げた|ている|(?<!対)する))\s?([一-龯ァ-ヶ0-9０-９][^。、]*)/;
@@ -479,7 +483,9 @@ export function subjects(text) {
     const t = line.trim().replace(/\*\*|`/g, '');
     if (!t || /^[>#]/.test(t)) continue;
     for (const s of t.split(/[。|]/)) {
-      const m = s.match(SUBJECT);
+      const plain = s.match(SUBJECT);
+      const belong = s.match(BELONG);
+      const m = belong && !THING.test(belong[1]) && !(plain && plain.index < belong.index) ? belong : plain;
       if (!m) continue;
       const [, who, comma, rest] = m;
       const mod = rest.match(MODIFIER);
@@ -544,6 +550,8 @@ if (isMain()) {
       if (who.length) {
         console.log(`== 短い主語の後：${who.length} か所。1 か所ずつ「直す・残す」を決め、直す文だけを書き換える`);
         for (const x of who) console.log(`  ${x.no}: ${x.msg}`);
+        console.log(`→ ${who.length} か所が残っている。直してから、もう一度実行する（残してよいのは、主語がその動作をした人で、読み手が迷わない文と、誤って該当した文。それだけなら、終了コード 1 のまま終えてよい）`);
+        process.exitCode = 1;
       }
     }
   }

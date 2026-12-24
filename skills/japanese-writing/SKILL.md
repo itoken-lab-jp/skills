@@ -97,7 +97,7 @@ description: 記事・メール・お知らせ・報告・資料・手順書・�
 node "<この Skill のフォルダー>/scripts/check.mjs" "<文章のファイル>" [--article] [--max-length 100]
 ```
 
-記事・README の説明文には `--article` を付ける。走らせる前に [references/check.md](references/check.md) を読む。検査と修正は2回まで。末尾の「短い主語の後」は1か所ずつ「直す・残す」を決め、その文を直す。
+記事・README の説明文には `--article` を付ける。先に [references/check.md](references/check.md) を読む。検査と修正は2回まで。「短い主語の後」が残ると終了コードは 1。直して再び実行し、理由があれば残す。
 
 ## 文章を修正するとき
 

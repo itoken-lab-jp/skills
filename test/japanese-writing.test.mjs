@@ -385,6 +385,31 @@ describe('短い主語の後', () => {
     assert.equal(r.length, 1);
     assert.match(r[0], /読点を省く：岡が、再起動を指示/);
   });
+  it('「営業の相川が、」のように所属を付けた主語は、読点があるときだけ拾う', () => {
+    const r = list('営業の相川が、3件のお客様に電話でお詫びしました。\n営業の相川が、伝票を担当する岡に連絡。\n営業の相川が作成した資料を配付。\n');
+    assert.equal(r.length, 2);
+    assert.match(r[0], /読点を省く：営業の相川が、3件/);
+  });
+  it('所属の形でも、人でない語で終わるものは拾わない', () => {
+    assert.deepEqual(list('本件の原因が、設定の誤りと判明しました。\n一括発行の処理が、途中で停止しました。\n影響の範囲が、3社に広がりました。\n'), []);
+  });
+  it('読点の無い所属付きの主語があっても、同じ文の後ろの主語を拾う', () => {
+    const r = list('営業の相川が作成した資料を、岡が、各店に配付。\n');
+    assert.equal(r.length, 1);
+    assert.match(r[0], /読点を省く：岡が、各店/);
+  });
+  it('短い主語の後が残ると終了コード 1、直すと 0 で終わる', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jw-')), 'a.md');
+    const go = (t, ...a) => {
+      fs.writeFileSync(f, t);
+      return spawnSync(process.execPath, [script, f, ...a], { encoding: 'utf8' });
+    };
+    const ng = go('岡が、再起動を指示。\n');
+    assert.equal(ng.status, 1);
+    assert.match(ng.stdout, /→ 1 か所が残っている/);
+    assert.equal(go('岡が再起動を指示。\n').status, 0);
+    assert.equal(go('岡が、再起動を指示。\n', '--spoken').status, 0);
+  });
   it('コマンドでは、ほかの指摘の後に節を分けて出し、--spoken では出さない', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jw-'));
     const f = path.join(dir, 'a.md');
