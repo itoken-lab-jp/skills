@@ -138,6 +138,7 @@ const text = (v) => {
 };
 const one = (s) => s.replace(/\x1b..\x1b/g, '').replace(/\s*[\r\n]+\s*/g, ' / ').trim();
 const KIND = { Text: '付箋', FreeText: '書き込んだ文字', Highlight: '蛍光ペン', Underline: '下線', Squiggly: '波線', StrikeOut: '取り消し線', Stamp: 'スタンプ', Caret: '挿入の印', Ink: '手書きの線', Square: '四角', Circle: '丸', Line: '線', Polygon: '多角形', PolyLine: '折れ線', FileAttachment: '添付ファイル', Redact: '墨消しの指定', Sound: '音声', Movie: '動画' };
+const QUIET = new Set(['Link', 'Popup', 'PrinterMark', 'TrapNet']); // 答えに関わらないもの。ほかの知らない種類は、名前のまま知らせる
 const fileName = (v) => { const d = get(v); return d instanceof Map ? one(text(d.get('UF')) || text(d.get('F'))) : ''; };
 const found = [];
 pages.forEach((page, i) => {
@@ -153,10 +154,10 @@ pages.forEach((page, i) => {
       if (val && !(get(d.get('AP')) instanceof Map)) found.push(`${at}　入力欄「${name}」：${val}`);
       continue;
     }
-    if (!KIND[type]) continue; // リンクや、付箋の吹き出しなど
+    if (QUIET.has(type)) continue;
     if ((get(d.get('F')) ?? 0) & 2) continue; // 隠した注釈
     const body = type === 'FileAttachment' ? fileName(d.get('FS')) : one(text(d.get('Contents')));
-    found.push(`${at}　${KIND[type]}${body ? `：${body}` : encrypted ? '（保護されていて中身は読めない）' : '（文は無い。どこに付いているかはページの画像で見る）'}`);
+    found.push(`${at}　${KIND[type] ?? `ほかの注釈（${type || '種類の名前なし'}）`}${body ? `：${body}` : encrypted ? '（保護されていて中身は読めない）' : '（文は無い。どこに付いているかはページの画像で見る）'}`);
   }
 });
 // 文書に付いた添付ファイル

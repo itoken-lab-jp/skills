@@ -14,7 +14,7 @@ description: 「見落としてない？」「漏れはない？」「本当に�
    - 文字で書かれたファイル（拡張子が見慣れなくても、開けば読めるもの）：そのまま開いて、先頭から末尾まで読む。長ければ先頭と末尾を読み、行の種類や項目の名前を数え上げる。
    - Office のファイル（.xlsx・.docx・.pptx）など、中身が zip のもの：`python -m zipfile -l ファイル` で部品の一覧を出す（Python が無ければ `tar -tf ファイル` か `unzip -l ファイル`）。前の結果に出てこなかった部品を、展開せずに読む：`python -c "import sys,zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))" ファイル 部品の名前`（または `unzip -p ファイル 部品の名前`）。
    - PDF や画像：ページを画像にして（`pdftoppm` など。PDF を直接開いて見られるなら、それでよい）目で見る。
-   - 検索・DB・ログ・フォルダー：条件を外して全体の件数と期間を出し、前に見た範囲と比べる。
+   - 検索・DB・ログ・フォルダー：条件を外して全体の件数と期間を出し、前に見た範囲と比べる。DB では、表と列に付けられた説明（コメント）も見る。単位、税抜・税込み、区分の値の意味は、問い合わせの結果には出ない（PostgreSQL は `pg_description`、MySQL は `information_schema` の `tables.table_comment` と `columns.column_comment`、SQL Server は `sys.extended_properties`、Oracle は `all_tab_comments` と `all_col_comments`）。
    - どれにも当たらないもの：種類を調べ、中身を一覧にできる手段を探す。
 3. **前の結果と照らす。** 元にあって前の結果に出てこなかったものを挙げ、1つずつ、答えが変わるかを中身を読んで決める。書式や設定だけの部品は、開かなくてよい。
 4. **答える。**
