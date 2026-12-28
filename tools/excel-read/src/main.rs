@@ -1,16 +1,22 @@
 // エージェントが Excel を読むための道具。使い方は skills/excel-read/SKILL.md。
 //   excel-read sheets <file>
-//   excel-read dump <file> [--sheet 名前] [--range A1:H50] [--max-rows 200] [--format jsonl|grid] [--out ファイル]
+//   excel-read dump <file> [--sheet 名前] [--range A1:H50] [--max-rows 200] [--format jsonl|grid] [--colors] [--out ファイル]
+//   excel-read colors <file> [--sheet 名前] [--range A1:H50] [--out ファイル]
 //   excel-read table <file> [--config 設定.json] [--sheet 名前] [--range A3:H] [--header-rows 1] [--table テーブル名]
-//                    [--fill-merged all|text|none] [--keep-empty-rows] [--format csv|json|jsonl] [--bom] [--out ファイル]
+//                    [--fill-merged all|text|none] [--keep-empty-rows] [--colors] [--format csv|json|jsonl] [--bom] [--out ファイル]
+//   excel-read notes <file> [--sheet 名前] [--out ファイル]
 //   excel-read queries <file> [--out ファイル]
 //   excel-read vba <file> [--out ファイル]
 // 終了コード：0 成功、1 読めない（ファイル・シート・設定）、2 使い方の誤り。
+mod colors;
+mod notes;
 mod pkg;
 
 use calamine::{open_workbook_auto, Data, DataType, Dimensions, Range, Reader, SheetType, SheetVisible, Sheets, Xlsx, XlsxError};
 use chrono::{Datelike, Timelike};
 use serde_json::{json, Map, Value};
+use colors::Colors;
+use notes::Kind;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
@@ -33,15 +39,22 @@ const HELP: &str = "excel-read：Excel（.xlsx・.xlsm・.xls・.xlsb・.ods）�
 
   excel-read sheets <file>
       シートの一覧（名前・表示か隠しか・使っている範囲・結合セルの数・Excel のテーブル）を JSON Lines で出す
-  excel-read dump <file> [--sheet 名前] [--range A1:H50] [--max-rows 200] [--format jsonl|grid]
+  excel-read dump <file> [--sheet 名前] [--range A1:H50] [--max-rows 200] [--format jsonl|grid] [--colors]
       セルをそのまま出す。jsonl は1セル1行（番地 a・値 v・式 f・結合の範囲 m）、
-      grid は行ごとにタブ区切り（結合で覆われたセルは ^左上の番地）。表の構造を読み取るのに使う
+      grid は行ごとにタブ区切り（結合で覆われたセルは ^左上の番地）。表の構造を読み取るのに使う。
+      --colors は jsonl のセルに文字の色 fc・塗り bg・取り消し線 strike・一部の文字の色 parts を足す
+  excel-read colors <file> [--sheet 名前] [--range A1:H50]
+      使われている色ごとに、セルの数・範囲・値の例と、条件付き書式の規則を JSON Lines で出す（.xlsx・.xlsm）
+  excel-read notes <file> [--sheet 名前]
+      セルのコメント（返信も）、図形とテキストボックスの文字、吹き出しの先、線のつながり、チェックボックスの状態、
+      画像とグラフの場所、リンク先を、位置つきの JSON Lines で出す。
+      --sheet を省くと全部のシート（.xlsx・.xlsm）
   excel-read table <file> [--config 設定.json] [--sheet 名前] [--range A3:H] [--header-rows 1]
                   [--table テーブル名] [--fill-merged all|text|none] [--visible-only] [--keep-empty-rows]
-                  [--format csv|json|jsonl] [--bom]
+                  [--format csv|json|jsonl] [--bom] [--colors]
       見出しの行を1行にまとめ、結合セルを埋めた表を出す（既定は CSV）。--table は Excel のテーブルを名前で読む。
       --fill-merged はデータの結合の埋め方（all 全部・text 文字だけ・none 埋めない。見出しはいつも埋める）。
-      --visible-only は隠した行を捨てる（.xlsx・.xlsm）
+      --visible-only は隠した行を捨てる（.xlsx・.xlsm）。--colors は行ごとの色を書いた列「色」を最後に足す（.xlsx・.xlsm）
   excel-read queries <file>
       Power Query の M のコード（Formulas/Section1.m）をそのまま出す（.xlsx・.xlsm・.xlsb）
   excel-read vba <file>
@@ -75,7 +88,7 @@ fn parse_args() -> Args {
                 let v = it.next().unwrap_or_else(|| usage_error(&format!("{a} に値がありません")));
                 opts.insert(a[2..].to_string(), v);
             }
-            "--keep-empty-rows" | "--bom" | "--visible-only" => flags.push(a[2..].to_string()),
+            "--keep-empty-rows" | "--bom" | "--visible-only" | "--colors" => flags.push(a[2..].to_string()),
             _ if a.starts_with("--") => usage_error(&format!("知らないオプション {a}")),
             _ => pos.push(a),
         }
@@ -556,6 +569,200 @@ fn cmd_sheets(a: &Args) {
     finish(w);
 }
 
+// ---- 色 ----------------------------------------------------------------------------------------------
+
+const COLORS_UNSUPPORTED: &str = "色を読めるのは .xlsx・.xlsm だけ";
+
+fn colors_of(sh: &SheetData) -> &Colors {
+    match &sh.layout {
+        Some(l) => &l.colors,
+        None => fail(COLORS_UNSUPPORTED.into()),
+    }
+}
+
+fn rect_str(&(r0, c0, r1, c1): &(u32, u32, u32, u32)) -> String {
+    if (r0, c0) == (r1, c1) { addr(r0, c0) } else { format!("{}:{}", addr(r0, c0), addr(r1, c1)) }
+}
+
+// 空白で区切った範囲の並び（条件付き書式の sqref）が、範囲に掛かるか
+fn overlaps(sqref: &str, (r0, c0, r1, c1): (u32, u32, u32, u32)) -> bool {
+    sqref.split_whitespace().any(|s| {
+        let (a, b) = s.split_once(':').unwrap_or((s, s));
+        let (Some((ar, ac)), Some((br, bc))) = (parse_ref(a), parse_ref(b)) else { return false };
+        ar.unwrap_or(0) <= r1 && br.unwrap_or(u32::MAX) >= r0 && ac.unwrap_or(0) <= c1 && bc.unwrap_or(u32::MAX) >= c0
+    })
+}
+
+fn covered_set(merges: &[Dimensions]) -> HashSet<(u32, u32)> {
+    covered_map(merges).into_keys().collect()
+}
+
+// 1つの色について出す範囲と、値の例の数
+const MAX_RANGES: usize = 50;
+const MAX_SAMPLES: usize = 5;
+
+fn cmd_colors(a: &Args) {
+    let mut wb = open(&a.file);
+    let sh = load_sheet(&a.file, &mut wb, a.opts.get("sheet"), false);
+    let colors = colors_of(&sh);
+    let mut w = output(a.opts.get("out"));
+    // 値の無い色付きのセル（入力欄など）も見るので、値のある範囲と色のある範囲を合わせる
+    let all = [sh.used, colors.extent()].into_iter().flatten().reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
+    let Some(all) = all else {
+        out!(w, "{}", json!({"sheet": sh.name, "range": null, "note": "空のシート"}));
+        return finish(w);
+    };
+    let range = resolve_range(a.opts.get("range"), all);
+    let groups = colors.groups(range, &covered_set(&sh.merges));
+    let rules: Vec<_> = colors.rules.iter().filter(|r| overlaps(&r.range, range)).collect();
+    out!(w, "{}", json!({"sheet": sh.name, "range": rect_str(&range), "colors": groups.len(), "cond_formats": rules.len()}));
+    // 例に出すセルの値を、シートを1回たどって集める
+    let picks: Vec<Vec<(u32, u32)>> = groups
+        .iter()
+        .map(|g| g.rects.iter().flat_map(|r| (r.0..=r.2).flat_map(move |y| (r.1..=r.3).map(move |x| (y, x)))).take(MAX_SAMPLES).collect())
+        .collect();
+    let mut values: HashMap<(u32, u32), Value> = picks.iter().flatten().map(|&p| (p, Value::Null)).collect();
+    if let Some(last) = values.keys().map(|p| p.0).max() {
+        each_row(&mut wb, &sh, (range.0, range.1, last, range.3), false, |r, row| {
+            for (c, cell) in (range.1..).zip(row) {
+                if let (Some(v), Some(cell)) = (values.get_mut(&(r, c)), cell) {
+                    *v = to_json(&cell.v);
+                }
+            }
+            true
+        });
+    }
+    for (g, picks) in groups.iter().zip(&picks) {
+        let mut line = Map::new();
+        line.insert("color".into(), json!(colors::mark_label(g.kind, &g.color)));
+        line.insert("cells".into(), json!(g.cells));
+        line.insert("ranges".into(), json!(g.rects.iter().take(MAX_RANGES).map(rect_str).collect::<Vec<_>>()));
+        if g.rects.len() > MAX_RANGES {
+            line.insert("more_ranges".into(), json!(g.rects.len() - MAX_RANGES));
+        }
+        let sample: Map<String, Value> = if g.kind == "part" {
+            g.parts.iter().take(MAX_SAMPLES).map(|(p, t)| (addr(p.0, p.1), json!(t))).collect()
+        } else {
+            picks.iter().map(|p| (addr(p.0, p.1), values[p].clone())).collect()
+        };
+        line.insert("sample".into(), Value::Object(sample));
+        out!(w, "{}", Value::Object(line));
+    }
+    for r in rules {
+        let mut line = Map::new();
+        line.insert("cond_format".into(), json!(r.kind));
+        line.insert("range".into(), json!(r.range));
+        if let Some(op) = &r.op {
+            line.insert("op".into(), json!(op));
+        }
+        if !r.formulas.is_empty() {
+            line.insert("formula".into(), json!(r.formulas));
+        }
+        if let Some(t) = &r.text {
+            line.insert("text".into(), json!(t));
+        }
+        let marks = colors::Spot { style: r.style.clone(), parts: Vec::new() }.describe();
+        if !marks.is_empty() {
+            line.insert("color".into(), json!(marks));
+        }
+        if !r.colors.is_empty() {
+            line.insert("colors".into(), json!(r.colors.iter().map(|c| colors::label(c)).collect::<Vec<_>>()));
+        }
+        if !r.points.is_empty() {
+            line.insert("points".into(), json!(r.points));
+        }
+        if let Some(i) = &r.icons {
+            line.insert("icons".into(), json!(i));
+        }
+        out!(w, "{}", Value::Object(line));
+    }
+    finish(w);
+}
+
+// ---- コメントと図形 -----------------------------------------------------------------------------------
+
+fn cmd_notes(a: &Args) {
+    let wb = open(&a.file);
+    if !matches!(wb, Sheets::Xlsx(_)) {
+        fail("コメントと図形を読めるのは .xlsx・.xlsm だけ".into());
+    }
+    let sheet = a.opts.get("sheet");
+    if let Some(s) = sheet.filter(|s| !wb.sheet_names().contains(s)) {
+        fail(format!("シート「{s}」がありません。ある：{}", wb.sheet_names().join("、")));
+    }
+    let all = notes::read(&a.file, sheet.map(String::as_str), true, addr).unwrap_or_else(|e| fail(format!("コメントと図形を読めません：{e}")));
+    let mut w = output(a.opts.get("out"));
+    let mut count = 0;
+    let mut put = |line: Value| {
+        out!(w, "{line}");
+        count += 1;
+    };
+    // 値の無い欄は出さない
+    let line = |pairs: Vec<(&str, Value)>| {
+        let used = pairs.into_iter().filter(|(_, v)| !v.is_null() && v.as_str() != Some("") && *v != json!(false) && *v != json!([]));
+        Value::Object(used.map(|(k, v)| (k.to_string(), v)).collect())
+    };
+    for s in &all {
+        for c in &s.comments {
+            let replies: Vec<Value> = c.replies.iter().map(|(n, t)| json!({"author": n, "text": t})).collect();
+            put(line(vec![
+                ("sheet", json!(s.sheet)),
+                ("kind", json!("comment")),
+                ("at", json!(addr(c.at.0, c.at.1))),
+                ("text", json!(c.text)),
+                ("author", json!(c.author)),
+                ("replies", json!(replies)),
+                ("resolved", json!(c.done)),
+            ]));
+        }
+        for x in &s.items {
+            let kind = match x.kind {
+                _ if x.radio => "radio",
+                _ if x.checked.is_some() => "checkbox",
+                Kind::Shape => "shape",
+                Kind::Line => "line",
+                Kind::Image => "image",
+                Kind::Frame => "chart",
+            };
+            put(line(vec![
+                ("sheet", json!(s.sheet)),
+                ("kind", json!(kind)),
+                ("at", json!(x.at.as_ref().map(rect_str))),
+                ("center", json!(x.center.map(|p| addr(p.0, p.1)))),
+                ("text", json!(x.text)),
+                ("checked", json!(x.checked)),
+                ("points_to", json!(x.points_to.map(|p| addr(p.0, p.1)))),
+                ("path", json!(x.path)),
+                ("name", json!(x.name)),
+                ("form", json!(if x.kind == Kind::Shape && x.checked.is_none() { x.geom.as_str() } else { "" })),
+                ("file", json!(x.file)),
+                ("hidden", json!(x.hidden)),
+            ]));
+        }
+        for l in &s.links {
+            put(line(vec![("sheet", json!(s.sheet)), ("kind", json!("link")), ("at", json!(l.at)), ("url", json!(l.url))]));
+        }
+    }
+    finish(w);
+    if count == 0 {
+        eprintln!("excel-read: コメント・図形・画像・リンクはありません");
+    }
+}
+
+// シートにあるコメントと、上に置いた物の数。読めない形式や、読めないときは空
+fn count_notes(file: &str, sheet: &str) -> Vec<(&'static str, &'static str, usize)> {
+    let all = notes::read(file, Some(sheet), false, addr).unwrap_or_default();
+    let Some(s) = all.first() else { return Vec::new() };
+    let n = |f: &dyn Fn(&notes::Item) -> bool| s.items.iter().filter(|i| f(i)).count();
+    let counts = vec![
+        ("comments", "コメント", s.comments.len()),
+        ("shapes", "図形", n(&|i| matches!(i.kind, Kind::Shape | Kind::Line))),
+        ("images", "画像", n(&|i| i.kind == Kind::Image)),
+        ("charts", "グラフ", n(&|i| i.kind == Kind::Frame)),
+    ];
+    counts.into_iter().filter(|c| c.2 > 0).collect()
+}
+
 // ---- dump --------------------------------------------------------------------------------------------
 
 fn cmd_dump(a: &Args) {
@@ -566,12 +773,34 @@ fn cmd_dump(a: &Args) {
     let max_rows: u32 = a.opts.get("max-rows").map_or(200, |s| s.parse().unwrap_or_else(|_| usage_error("--max-rows は数")));
     let mut wb = open(&a.file);
     let sh = load_sheet(&a.file, &mut wb, a.opts.get("sheet"), true);
+    let with_colors = a.flags.iter().any(|f| f == "colors");
+    if with_colors && format != "jsonl" {
+        usage_error("dump の --colors は --format jsonl だけ");
+    }
+    if with_colors {
+        colors_of(&sh);
+    }
     let mut w = output(a.opts.get("out"));
     let Some(used) = sh.used else {
-        out!(w, "{}", json!({"sheet": sh.name, "used": null, "note": "空のシート"}));
+        // セルが空でも、図形だけで描いた流れ図などが載っていることがある
+        let mut head = json!({"sheet": sh.name, "used": null});
+        let found = count_notes(&a.file, &sh.name);
+        let painted = sh.layout.as_ref().is_some_and(|l| l.colors.extent().is_some());
+        head["note"] = json!(match (found.is_empty(), painted) {
+            (true, false) => "空のシート",
+            (true, true) => "値は無いが、色の付いたセルがある。excel-read colors で見る",
+            _ => "セルは空。図形などは excel-read notes で読む",
+        });
+        for (key, _, n) in found {
+            head[key] = json!(n);
+        }
+        out!(w, "{head}");
         return finish(w);
     };
-    let (r0, c0, r1_all, c1) = resolve_range(a.opts.get("range"), used);
+    // 色を出すときは、値の無い色付きのセル（入力欄など）の範囲まで広げる
+    let extent = if with_colors { sh.layout.as_ref().and_then(|l| l.colors.extent()) } else { None };
+    let full = extent.map_or(used, |x| (used.0.min(x.0), used.1.min(x.1), used.2.max(x.2), used.3.max(x.3)));
+    let (r0, c0, r1_all, c1) = resolve_range(a.opts.get("range"), full);
     let r1 = r1_all.min(r0.saturating_add(max_rows.max(1)) - 1);
     let in_range = |d: &Dimensions| d.start.0 <= r1 && d.end.0 >= r0 && d.start.1 <= c1 && d.end.1 >= c0;
     let merges: Vec<String> = sh.merges.iter().filter(|d| in_range(d)).map(dims_str).collect();
@@ -593,6 +822,42 @@ fn cmd_dump(a: &Args) {
         head.insert("hidden_rows".into(), json!(rows.iter().map(|r| r + 1).collect::<Vec<_>>()));
         head.insert("hidden_cols".into(), json!(cols.into_iter().map(col_name).collect::<Vec<_>>()));
         head.insert("filter".into(), json!(l.filter));
+        // つぶれていてほとんど見えない行と列は、あるときだけ出す
+        let rows: Vec<u32> = l.tiny_rows.iter().filter(|r| (r0..=r1).contains(*r)).map(|r| r + 1).collect();
+        let cols: Vec<String> = l.tiny_cols.iter().filter(|c| (c0..=c1).contains(*c)).map(|c| col_name(*c)).collect();
+        if !rows.is_empty() {
+            head.insert("tiny_rows".into(), json!(rows));
+        }
+        if !cols.is_empty() {
+            head.insert("tiny_cols".into(), json!(cols));
+        }
+        // 色は、あるときだけ出す。まとめだけなので、どのセルかは colors か --colors で見る
+        // 範囲を決めずに全部の行を出すときは、値の無い色付きのセル（入力欄など）も数える
+        let mut seen = (r0, c0, r1, c1);
+        if let (None, true, Some(x)) = (a.opts.get("range"), r1 == r1_all, l.colors.extent()) {
+            seen = (r0.min(x.0), c0.min(x.1), r1.max(x.2), c1.max(x.3));
+        }
+        let mut marks = l.colors.groups(seen, &covered_set(&sh.merges));
+        if !marks.is_empty() {
+            let more = marks.len().saturating_sub(8);
+            marks.truncate(8);
+            let mut list: Vec<String> = marks.iter().map(|g| format!("{} {}セル", colors::mark_label(g.kind, &g.color), g.cells)).collect();
+            if more > 0 {
+                list.push(format!("ほか {more} 色"));
+            }
+            head.insert("colors".into(), json!(list));
+        }
+        let rules = l.colors.rules.iter().filter(|r| overlaps(&r.range, (r0, c0, r1, c1))).count();
+        if rules > 0 {
+            head.insert("cond_formats".into(), json!(rules));
+        }
+        // シート全体の数。表の外に置いた注記にも気付けるように、範囲では絞らない
+        for (key, _, n) in count_notes(&a.file, &sh.name) {
+            head.insert(key.into(), json!(n));
+        }
+        if l.links > 0 {
+            head.insert("hyperlinks".into(), json!(l.links));
+        }
     }
     // 式の [1] などが指す外のブック
     if let Ok(links) = pkg::external_links(&a.file) {
@@ -627,7 +892,9 @@ fn cmd_dump(a: &Args) {
                 let v = cell.as_ref().map(|x| to_json(&x.v)).unwrap_or(Value::Null);
                 let f = cell.as_ref().and_then(|x| x.f.as_ref());
                 let m = anchors.get(&(r, c));
-                if v.is_null() && f.is_none() && m.is_none() {
+                let spot = if with_colors && !covered.contains_key(&(r, c)) { sh.layout.as_ref().and_then(|l| l.colors.get(r, c)) } else { None };
+                // 値の無いセルは、塗りがあるときだけ出す（文字の色だけなら見えない）
+                if v.is_null() && f.is_none() && m.is_none() && !spot.as_ref().is_some_and(|s| s.style.fill.is_some()) {
                     continue;
                 }
                 let nf = if v.is_null() { None } else { nf_of(r, c) };
@@ -642,6 +909,35 @@ fn cmd_dump(a: &Args) {
                 }
                 if let Some(m) = m {
                     cell.insert("m".into(), json!(m));
+                }
+                if let Some(s) = spot {
+                    if let Some(c) = &s.style.font {
+                        cell.insert("fc".into(), json!(colors::label(c)));
+                    }
+                    if let Some(c) = &s.style.fill {
+                        cell.insert("bg".into(), json!(colors::label(c)));
+                    }
+                    if s.style.strike {
+                        cell.insert("strike".into(), json!(true));
+                    }
+                    if !s.parts.is_empty() {
+                        let parts: Vec<Value> = s
+                            .parts
+                            .iter()
+                            .map(|p| {
+                                let mut m = Map::new();
+                                m.insert("text".into(), json!(p.text));
+                                if let Some(c) = &p.font {
+                                    m.insert("fc".into(), json!(colors::label(c)));
+                                }
+                                if p.strike {
+                                    m.insert("strike".into(), json!(true));
+                                }
+                                Value::Object(m)
+                            })
+                            .collect();
+                        cell.insert("parts".into(), json!(parts));
+                    }
                 }
                 out!(w, "{}", Value::Object(cell));
             }
@@ -722,7 +1018,7 @@ fn cmd_table(a: &Args) {
         fail("設定は JSON のオブジェクトにしてください".into());
     }
     let known = [
-        "sheet", "range", "table", "header_rows", "header_join", "fill_merged", "skip_empty_rows", "skip_hidden_rows", "drop_rows", "stop_when", "columns", "format", "note",
+        "sheet", "range", "table", "header_rows", "header_join", "fill_merged", "skip_empty_rows", "skip_hidden_rows", "drop_rows", "stop_when", "columns", "colors", "format", "note",
     ];
     for k in cfg.as_object().unwrap().keys() {
         if !known.contains(&k.as_str()) {
@@ -775,6 +1071,7 @@ fn cmd_table(a: &Args) {
     let skip_empty = flag_or("keep-empty-rows", "skip_empty_rows", true);
     let bom = a.flags.iter().any(|f| f == "bom");
     let visible_only = flag_or("visible-only", "skip_hidden_rows", false);
+    let with_colors = flag_or("colors", "colors", false);
     let drop = parse_matchers(cfg.get("drop_rows"), "drop_rows");
     let stop = parse_matchers(cfg.get("stop_when"), "stop_when");
 
@@ -782,10 +1079,17 @@ fn cmd_table(a: &Args) {
     if bom && format != "csv" {
         usage_error("--bom は CSV だけ");
     }
+    if with_colors {
+        colors_of(&sh);
+    }
     let (r0, c0, r1, c1) = match &table {
         Some(pkg::TableMeta { data: Some(d), .. }) => *d,
         Some(pkg::TableMeta { data: None, columns: cols, .. }) => {
             // データの行が無いテーブルは見出しだけを出す
+            let mut cols = cols.clone();
+            if with_colors {
+                cols.push(color_column(&cols));
+            }
             let mut w = output(a.opts.get("out"));
             if bom {
                 let _ = write!(w, "\u{feff}");
@@ -798,7 +1102,10 @@ fn cmd_table(a: &Args) {
             return finish(w);
         }
         None => {
-            let Some(used) = sh.used else { fail(format!("シート「{}」は空です", sh.name)) };
+            let Some(used) = sh.used else { {
+                let hint = if count_notes(&a.file, &sh.name).is_empty() { "" } else { "。図形などは excel-read notes で読む" };
+                fail(format!("シート「{}」は空です{hint}", sh.name))
+            } };
             resolve_range(range.as_ref(), used)
         }
     };
@@ -844,6 +1151,18 @@ fn cmd_table(a: &Args) {
         let hc: Vec<String> = (c0..=c1).filter(|c| l.hidden_cols.contains(c)).map(col_name).collect();
         if !hc.is_empty() {
             eprintln!("excel-read: 注意：隠した列 {} も出した", hc.join("・"));
+        }
+        let rows = l.tiny_rows.iter().filter(|r| (data_start..=r1).contains(*r)).count();
+        let cols: Vec<String> = l.tiny_cols.iter().filter(|c| (c0..=c1).contains(*c)).map(|c| col_name(*c)).collect();
+        if rows > 0 || !cols.is_empty() {
+            let mut what = Vec::new();
+            if !cols.is_empty() {
+                what.push(format!("列 {}", cols.join("・")));
+            }
+            if rows > 0 {
+                what.push(format!("行 {rows} 行"));
+            }
+            eprintln!("excel-read: 注意：つぶれていて画面でほとんど見えない{}も出した。見せたくない中身のことがある", what.join("と"));
         }
     }
 
@@ -909,6 +1228,9 @@ fn cmd_table(a: &Args) {
             *n = format!("{n}_{k}");
             taken.insert(n.clone());
         }
+        if with_colors {
+            names.push(color_column(&names));
+        }
         if bom {
             put!(w, "\u{feff}");
         }
@@ -917,6 +1239,9 @@ fn cmd_table(a: &Args) {
         }
         names
     };
+    let colors = sh.layout.as_ref().map(|l| &l.colors);
+    // 列の一部のセルだけに付いた色を数える（--colors を付けないときに、色があることを知らせる）
+    let mut tally = ColorTally::new(c0, ncols);
     each_row(&mut wb, &sh, (r0, c0, r1, c1), false, |r, row| {
         if r < data_start {
             // 見出しの行：列ごとに空でない文字を（続けて同じものは1つにして）つなぐ
@@ -937,7 +1262,7 @@ fn cmd_table(a: &Args) {
             names = Some(start(&mut w, &mut heads, &header_numbers));
         }
         let names = names.as_ref().unwrap();
-        let vals: Vec<Value> = (c0..=c1).zip(row).map(|(c, own)| value(r, c, own.as_ref())).collect();
+        let mut vals: Vec<Value> = (c0..=c1).zip(row).map(|(c, own)| value(r, c, own.as_ref())).collect();
         let text_at = |c: u32| to_text(&vals[(c - c0) as usize]);
         if matches(&stop, &text_at) {
             return false;
@@ -963,6 +1288,22 @@ fn cmd_table(a: &Args) {
                     }
                 }
             }
+        }
+        if let Some(colors) = colors.filter(|c| !c.is_empty()) {
+            // 結合で覆われたセルは、値と同じく左上のセルの色を使う
+            let spots: Vec<Option<colors::Spot>> = (c0..=c1)
+                .map(|c| {
+                    let p = covered.get(&(r, c)).copied().unwrap_or((r, c));
+                    colors.get(p.0, p.1)
+                })
+                .collect();
+            if with_colors {
+                vals.push(json!(describe_row(names, &spots)));
+            } else {
+                tally.add(r, &spots, &|c| covered.contains_key(&(r, c)));
+            }
+        } else if with_colors {
+            vals.push(Value::Null);
         }
         match format.as_str() {
             "csv" => out!(w, "{}", vals.iter().map(|v| csv_field(&to_text(v))).collect::<Vec<_>>().join(",")),
@@ -994,8 +1335,105 @@ fn cmd_table(a: &Args) {
     if !noted.is_empty() {
         eprintln!("excel-read: 表示形式のある列：{}。値は生の数で、千円・%・通貨などの単位は付いていない", noted.join("、"));
     }
+    let marks = tally.partial(count);
+    if !marks.is_empty() {
+        let more = if marks.len() > 5 { format!(" ほか {} 色", marks.len() - 5) } else { String::new() };
+        eprintln!(
+            "excel-read: 注意：一部のセルだけに色か取り消し線がある：{}{more}。人が付けた印のことがあるので、意味に関わるなら excel-read colors で一覧を見るか、--colors で行ごとの色を列に出す",
+            marks.iter().take(5).cloned().collect::<Vec<_>>().join("、")
+        );
+    }
+    if sh.layout.is_some() {
+        // 画像とグラフだけなら、表の飾りや表から作った図のことが多く、中身も読めないので知らせない（dump の1行目には件数を出す）
+        let found = count_notes(&a.file, &sh.name).into_iter().filter(|(key, ..)| matches!(*key, "comments" | "shapes"));
+        let found: Vec<String> = found.map(|(_, label, n)| format!("{label} {n}")).collect();
+        if !found.is_empty() {
+            eprintln!("excel-read: 注意：このシートにセルの外の情報がある：{}。注記が入っていることがあるので、excel-read notes で中身を見る", found.join("、"));
+        }
+    }
+    if data_start <= r1 {
+        let rules = colors.map_or(0, |l| l.rules.iter().filter(|x| overlaps(&x.range, (data_start, c0, r1, c1))).count());
+        if rules > 0 {
+            eprintln!("excel-read: 注意：条件付き書式が {rules} 件ある。画面で付く色はセルの色に入らないので、意味に関わるなら excel-read colors で条件を見る");
+        }
+    }
     if count == 0 {
         eprintln!("excel-read: 注意：データの行が 0 行だった。range・header_rows・stop_when を見直す");
+    }
+}
+
+// 色を書く列の名前。見出しに「色」があれば番号を付ける
+fn color_column(names: &[String]) -> String {
+    let taken = |n: &String| names.contains(n);
+    let mut name = "色".to_string();
+    let mut k = 2;
+    while taken(&name) {
+        name = format!("色_{k}");
+        k += 1;
+    }
+    name
+}
+
+// 1行の色を「列=色」の文にする。全部の列が同じ色なら「行全体=色」
+fn describe_row(names: &[String], spots: &[Option<colors::Spot>]) -> Option<String> {
+    let texts: Vec<String> = spots.iter().map(|s| s.as_ref().map_or(String::new(), |s| s.describe())).collect();
+    if texts.iter().all(|t| t.is_empty()) {
+        return None;
+    }
+    if texts.len() > 1 && texts.iter().all(|t| *t == texts[0]) {
+        return Some(format!("行全体={}", texts[0]));
+    }
+    Some(names.iter().zip(&texts).filter(|(_, t)| !t.is_empty()).map(|(n, t)| format!("{n}={t}")).collect::<Vec<_>>().join("；"))
+}
+
+// 表のデータの部分の色の数え方。列の全部の行に付いた色（列の飾り）と、1行おきの縞は、印ではないので知らせない
+struct ColorTally {
+    c0: u32,
+    ncols: usize,
+    // (種類, 色) → 列ごとの (行の数, 最初のセル)
+    cells: HashMap<(&'static str, String), Vec<(usize, Option<(u32, u32)>)>>,
+    // 塗り → 全部の列に付いた行の (数, 最後の行, ずっと1行おきか)
+    bands: HashMap<String, (usize, u32, bool)>,
+}
+
+impl ColorTally {
+    fn new(c0: u32, ncols: usize) -> ColorTally {
+        ColorTally { c0, ncols, cells: HashMap::new(), bands: HashMap::new() }
+    }
+
+    fn add(&mut self, r: u32, spots: &[Option<colors::Spot>], covered: &dyn Fn(u32) -> bool) {
+        for (i, s) in spots.iter().enumerate() {
+            let c = self.c0 + i as u32;
+            for m in s.iter().flat_map(|s| s.marks()) {
+                let by_col = self.cells.entry(m).or_insert_with(|| vec![(0, None); self.ncols]);
+                by_col[i].0 += 1;
+                if !covered(c) {
+                    by_col[i].1.get_or_insert((r, c));
+                }
+            }
+        }
+        let fill = |s: &Option<colors::Spot>| s.as_ref().and_then(|s| s.style.fill.clone());
+        if let Some(f) = spots.first().and_then(fill).filter(|f| spots.iter().all(|s| fill(s).as_ref() == Some(f))) {
+            let b = self.bands.entry(f).or_insert((0, r, true));
+            b.2 &= b.0 == 0 || r == b.1 + 2;
+            (b.0, b.1) = (b.0 + 1, r);
+        }
+    }
+
+    // 知らせる色。少ない順（印は少ないことが多い）
+    fn partial(&self, rows: usize) -> Vec<String> {
+        let mut found: Vec<(usize, (u32, u32), String)> = Vec::new();
+        for ((kind, color), cols) in &self.cells {
+            let marked: Vec<_> = cols.iter().filter(|(n, _)| *n > 0 && *n < rows).collect();
+            let cells: usize = marked.iter().map(|m| m.0).sum();
+            let Some(first) = marked.iter().filter_map(|m| m.1).min() else { continue };
+            let striped = *kind == "fill" && self.bands.get(color).is_some_and(|b| b.2 && b.0 >= 3 && b.0 * self.ncols == cells);
+            if !striped {
+                found.push((cells, first, colors::mark_label(kind, color)));
+            }
+        }
+        found.sort();
+        found.into_iter().map(|(n, p, l)| format!("{l} {n}セル（最初は {}）", addr(p.0, p.1))).collect()
     }
 }
 
@@ -1045,6 +1483,8 @@ fn main() {
     let a = parse_args();
     match a.cmd.as_str() {
         "sheets" => cmd_sheets(&a),
+        "colors" => cmd_colors(&a),
+        "notes" => cmd_notes(&a),
         "dump" => cmd_dump(&a),
         "table" => cmd_table(&a),
         "queries" => cmd_queries(&a),

@@ -32,6 +32,10 @@ SKILL.md の「進め方」の手順4の細部と、設定ファイルの書き�
 - `header_rows`：見出しの行の数（既定 1）。範囲の先頭からこの数の行を見出しにし、残りをデータにする。`header_join`：つなぎの文字（既定 `/`）。`columns`：列の名前を自分で付けるときの配列（範囲の列の数と同じ個数。例 `["部門","担当","計画","実績","差額","備考"]`）。付けても、見出しの行は `header_rows` の数だけ読み飛ばす。
 - `drop_rows`：捨てる行。`stop_when`：その行の手前で終える。データの行にだけ効く。どちらも `{"column": "B", 条件}` か、その配列（配列はどれか1つに当てはまれば効く）。`column` は Excel の列の文字で、範囲の中の列（外なら終了コード 1）。判定は結合を埋めたあとの値で行い、セルと条件の文字の両方から空白（全角の空白も）を全部除いて比較する（`小　計` も `小計` に当たる。全角と半角の英数字、大文字と小文字は区別する。数のセルは `20` のような文字として比較し、表示形式は効かない）。
 - 条件は `"contains": "文字"`・`"equals": "文字"`・`"starts_with": "文字"`・`"empty": true` のどれか1つ（2つ書くと終了コード 1）。
-- `fill_merged`：データの結合の埋め方 `"all"`（既定）・`"text"`・`"none"`（`true` は `all`、`false` は `none`。引数 `--fill-merged`）。見出しはいつも埋める。`skip_hidden_rows`（既定 false。引数 `--visible-only` で true）。`skip_empty_rows`（既定 true。全部が空の行を捨てる。引数 `--keep-empty-rows` で false）。`format`（`csv`・`json`・`jsonl`）。`note`（メモ。道具は読まない）。
+- `fill_merged`：データの結合の埋め方 `"all"`（既定）・`"text"`・`"none"`（`true` は `all`、`false` は `none`。引数 `--fill-merged`）。見出しはいつも埋める。`skip_hidden_rows`（既定 false。引数 `--visible-only` で true）。`colors`（既定 false。true で最後に列「色」を足す。引数 `--colors`）。`skip_empty_rows`（既定 true。全部が空の行を捨てる。引数 `--keep-empty-rows` で false）。`format`（`csv`・`json`・`jsonl`）。`note`（メモ。道具は読まない）。
 - `table`：Excel のテーブルの名前（引数 `--table`）。書いたときは `sheet`・`range`・`header_rows` を書かない（テーブルから取る）。列の名前はテーブルの見出しになる。
 - 知らないキーがあると、打ち間違いとして終了コード 1 で止まる。引数（`--sheet`・`--range`・`--header-rows`・`--format`・`--fill-merged`）は設定より優先する。
+
+## 設定ファイルを残す
+
+同じ形の帳票を何度も読むなら、設定ファイルを残すとよいかをユーザーに聞き、良ければそのファイルを扱っているリポジトリやフォルダーに置く。次からはそれを渡す。

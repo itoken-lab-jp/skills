@@ -318,3 +318,147 @@ test('table：0 行の結果、範囲の外の列を指す条件、見出しの�
   const num = run('table', report, '--range', 'A5:F8', '--header-rows', '2');
   assert.match(num.stderr, /見出しの行に数のセルが 3 か所/);
 });
+
+const colorBook = path.join(fixtures, 'colors.xlsx');
+
+test('colors：色ごとに範囲と値の例を出す（テーマの色・色番号・結合・文字の一部・値の無いセル）', { skip: !exe }, () => {
+  const [head, ...rest] = lines(ok('colors', colorBook));
+  assert.deepEqual(head, { sheet: '点検表', range: 'A1:F8', colors: 9, cond_formats: 0 });
+  const by = Object.fromEntries(rest.map((l) => [l.color, l]));
+  assert.deepEqual(by['塗り 青 #4F81BD'].ranges, ['A1:D1'], 'テーマの色');
+  assert.deepEqual(by['塗り 薄い赤 #F2DCDB'].ranges, ['B3'], 'テーマの色の濃淡');
+  assert.deepEqual(by['文字 赤 #FF0000'], { color: '文字 赤 #FF0000', cells: 7, ranges: ['C2:C4', 'A4:B4', 'D4', 'D7'], sample: { C2: 120, C3: 80, C4: 450, A4: 'ぶどう', B4: 1 } }, '色番号と、文字の全部に付いた色も同じ赤に入る');
+  assert.deepEqual(by['塗り 黄 #FFFF00'], { color: '塗り 黄 #FFFF00', cells: 2, ranges: ['F2', 'D5'], sample: { F2: null, D5: '共同' } }, '値の無いセルも出し、結合は1セルと数える');
+  assert.deepEqual(by['一部の文字 赤 #FF0000'].sample, { D3: ['至急'] });
+  assert.deepEqual(by['一部の文字 取り消し線'].sample, { D3: ['A&B'] });
+  assert.deepEqual(by['取り消し線'].ranges, ['A4:D4']);
+  assert.deepEqual(by['塗り 赤 #FF0000（網かけ）'].ranges, ['B8']);
+  assert.ok(!JSON.stringify(rest).includes('C8'), '標準の黒い文字と白い塗りは色として出さない');
+});
+
+test('colors：条件付き書式は規則を優先の順に出し、データバーの写しは1つにする', { skip: !exe }, () => {
+  const [head, ...rules] = lines(ok('colors', colorBook, '--sheet', '条件'));
+  assert.deepEqual([head.colors, head.cond_formats], [0, 5]);
+  assert.deepEqual(rules, [
+    { cond_format: 'cellIs', range: 'B2:B4', op: 'lessThan', formula: ['1'], color: '文字 赤 #9C0006・塗り 薄い赤 #FFC7CE' },
+    { cond_format: 'expression', range: 'A2:D4', formula: ['$D2="遅延"'], color: '塗り 黄 #FFFF00' },
+    { cond_format: 'colorScale', range: 'C2:C4', colors: ['赤 #F8696B', '緑 #63BE7B'], points: ['min', 'max'] },
+    { cond_format: 'dataBar', range: 'C2:C4', colors: ['青 #638EC6'], points: ['min', 'max'] },
+    { cond_format: 'expression', range: 'A2:A4', formula: ['A2=点検表!$A$2'], color: '文字 緑 #00B050' },
+  ]);
+  assert.equal(lines(ok('colors', colorBook, '--sheet', '条件', '--range', 'D1:D4'))[0].cond_formats, 1, '範囲に掛かる規則だけ');
+});
+
+test('dump --colors：セルごとの色。付けなくても1行目に色のまとめを出す', { skip: !exe }, () => {
+  const at = Object.fromEntries(lines(ok('dump', colorBook, '--colors')).slice(1).map((c) => [c.a, c]));
+  assert.deepEqual(at.A2, { a: 'A2', v: 'りんご' });
+  assert.deepEqual(at.C2, { a: 'C2', v: 120, fc: '赤 #FF0000' });
+  assert.deepEqual(at.A4, { a: 'A4', v: 'ぶどう', fc: '赤 #FF0000', strike: true });
+  assert.deepEqual(at.D3, { a: 'D3', v: '至急A&B 確認', parts: [{ text: '至急', fc: '赤 #FF0000' }, { text: 'A&B', strike: true }] });
+  assert.deepEqual(at.F2, { a: 'F2', v: null, bg: '黄 #FFFF00' });
+  assert.ok(lines(ok('dump', colorBook))[0].colors.some((c) => c.startsWith('塗り 黄 #FFFF00')), '値の範囲の外の入力欄（F2）も数える');
+  const [head, ...cells] = lines(ok('dump', colorBook, '--range', 'A2:D3'));
+  assert.deepEqual(head.colors, ['文字 赤 #FF0000 2セル', '塗り 薄い赤 #F2DCDB 1セル', '一部の文字 赤 #FF0000 1セル', '一部の文字 取り消し線 1セル']);
+  assert.ok(cells.every((c) => !('fc' in c || 'bg' in c)));
+  assert.equal(lines(ok('dump', colorBook, '--sheet', '条件'))[0].cond_formats, 5);
+  assert.equal(run('dump', colorBook, '--colors', '--format', 'grid').status, 2);
+});
+
+test('table --colors：行ごとの色を最後の列に足す。行の全体と列の全体の色も読む', { skip: !exe }, () => {
+  const rows = lines(ok('table', colorBook, '--colors', '--format', 'jsonl'));
+  assert.deepEqual(rows.map((r) => r.色), [
+    '金額=文字 赤 #FF0000',
+    '数量=塗り 薄い赤 #F2DCDB；金額=文字 赤 #FF0000；備考=一部の文字 赤 #FF0000「至急」・一部の文字 取り消し線「A&B」',
+    '行全体=文字 赤 #FF0000・取り消し線',
+    '備考=塗り 黄 #FFFF00', '備考=塗り 黄 #FFFF00', '備考=文字 赤 #FF0000', '数量=塗り 赤 #FF0000（網かけ）',
+  ]);
+  const config = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'excel-read-')), 'c.json');
+  temps.push(path.dirname(config));
+  fs.writeFileSync(config, JSON.stringify({ colors: true }));
+  assert.equal(ok('table', colorBook, '--config', config), ok('table', colorBook, '--colors'), '設定ファイルの colors');
+  // 列 C と行 3 の全体が黄。書いてあるセル（A3・B3・C2）は自分の書式（色なし）が勝ち、書いてない C3 だけが行の色になる
+  assert.equal(ok('table', colorBook, '--sheet', '行と列', '--colors'), 'a,b,c,色\nd,,f,a=塗り 黄 #FFFF00\ng,h,,c=塗り 黄 #FFFF00\n');
+  assert.equal(ok('table', report, '--sheet', '一覧', '--colors').split('\n')[1].endsWith(','), true, '色の無いブックでは空の列');
+});
+
+test('table：一部のセルだけの色と条件付き書式を標準エラーで知らせ、縞と列の飾りは知らせない。値は変えない', { skip: !exe }, () => {
+  const some = run('table', colorBook);
+  assert.match(some.stderr, /一部のセルだけに色か取り消し線がある：塗り 薄い赤 #F2DCDB 1セル（最初は B3）/);
+  assert.equal(some.stdout.split('\n')[0], '品目,数量,金額,備考');
+  assert.doesNotMatch(some.stderr, /塗り 青/, '見出しの塗りは知らせない');
+  assert.equal(run('table', colorBook, '--sheet', '縞').stderr, '');
+  assert.match(run('table', colorBook, '--sheet', '条件').stderr, /条件付き書式が 5 件ある/);
+  assert.doesNotMatch(run('table', colorBook, '--colors').stderr, /一部のセルだけに色/);
+  const xls = run('table', path.join(fixtures, 'report.xls'), '--colors');
+  assert.equal(xls.status, 1); assert.match(xls.stderr, /色を読めるのは \.xlsx・\.xlsm だけ/);
+});
+
+const noteBook = path.join(fixtures, 'notes.xlsx');
+
+test('notes：コメント（返信と解決済みも）と図形の文字を、位置付きで出す', { skip: !exe }, () => {
+  const all = lines(ok('notes', noteBook, '--sheet', '見積'));
+  assert.deepEqual(all.filter((x) => x.kind === 'comment'), [
+    { sheet: '見積', kind: 'comment', at: 'B3', text: '佐藤:\n前年は 700。A&B 社の値上げ分', author: '佐藤' },
+    // スレッドには、古い Excel 向けの案内文のメモが並んで入っている。案内文は出さない
+    { sheet: '見積', kind: 'comment', at: 'B4', text: '工数は足りる？', author: '田中 一郎', replies: [{ author: '伊藤 花', text: 'あと 50 要ります' }], resolved: true },
+  ]);
+  assert.deepEqual(all.filter((x) => x.kind === 'shape'), [
+    { sheet: '見積', kind: 'shape', at: 'C2:C4', text: '金額は税抜き\nR&D 分は\n別紙', name: '吹き出し 1' },
+    { sheet: '見積', kind: 'shape', at: 'E6:G9', text: '承認前', name: '箱 A' },
+    { sheet: '見積', kind: 'shape', at: 'E6:G9', text: '部長確認', name: '箱 B', hidden: true },
+    { sheet: '見積', kind: 'shape', at: 'A7:B8', name: '四角 2' },
+    { sheet: '見積', kind: 'shape', at: 'H10', text: '集計する', name: 'ボタン 5' },
+  ]);
+});
+
+test('notes：丸囲み・チェックボックス・吹き出しの先・画像・グラフ・リンク', { skip: !exe }, () => {
+  assert.deepEqual(lines(ok('notes', noteBook, '--sheet', '申請')).map(({ sheet, name, ...x }) => x), [
+    { kind: 'shape', at: 'C1', form: 'ellipse' },
+    { kind: 'checkbox', at: 'B2', text: '同意する', checked: 'on' },
+    { kind: 'shape', at: 'D6:E8', text: '税抜き', points_to: 'B4', form: 'wedgeRectCallout' },
+    { kind: 'image', at: 'A10:B14', text: '画面の写し', file: 'xl/media/image1.png' },
+    { kind: 'chart', at: 'D10:F14' },
+    { kind: 'link', at: 'B3', url: 'https://example.com/q?id=1&v=2' },
+    { kind: 'link', at: 'C3', url: "#'見積'!A1" },
+  ]);
+});
+
+test('notes：線は、つながる図形の文字か端のセルで、矢じりの向きに「どこからどこへ」を出す', { skip: !exe }, () => {
+  const paths = lines(ok('notes', noteBook, '--sheet', '流れ')).filter((x) => x.kind === 'line').map((x) => x.path);
+  assert.deepEqual(paths.sort(), ['「受付」 → 「審査」', '「審査」 → 「受付」', 'F10 → B12'].sort());
+});
+
+test('notes：隣のセルにわずかに掛かるだけの端は範囲に入れず、文字の無い図形には中心のセルを出す', { skip: !exe }, () => {
+  assert.deepEqual(lines(ok('notes', noteBook, '--sheet', '丸')).map(({ at, center, path: p }) => ({ at, center, p })), [
+    { at: 'C1', center: undefined, p: undefined },
+    { at: 'D3:E3', center: undefined, p: 'D3 → E3' },
+    { at: 'B4:D6', center: 'C5', p: undefined },
+  ]);
+});
+
+test('notes：--sheet を省くと全部のシート。無ければ空で、理由を標準エラーに出す', { skip: !exe }, () => {
+  assert.deepEqual([...new Set(lines(ok('notes', noteBook)).map((x) => x.sheet))], ['見積', '申請', '流れ', '丸']);
+  const none = run('notes', noteBook, '--sheet', 'メモなし');
+  assert.equal(none.status, 0); assert.equal(none.stdout, ''); assert.match(none.stderr, /ありません/);
+  assert.equal(run('notes', path.join(fixtures, 'report.xls')).status, 1);
+});
+
+test('dump と table：セルの外の情報があることを知らせる。図形だけのシートを空と言い切らない', { skip: !exe }, () => {
+  const head = (sheet) => lines(ok('dump', noteBook, '--sheet', sheet))[0];
+  const { comments, shapes, images, charts, hyperlinks } = { ...head('申請') };
+  assert.deepEqual([comments, shapes, images, charts, hyperlinks], [undefined, 3, 1, 1, 2]);
+  assert.equal(head('見積').comments, 2);
+  assert.equal(head('流れ').shapes, 5); assert.match(head('流れ').note, /excel-read notes/);
+  assert.equal(head('メモなし').shapes, undefined);
+  assert.match(run('table', noteBook, '--sheet', '申請').stderr, /外の情報がある：図形 3。/, '飾りのことが多い画像とグラフは知らせない');
+  assert.doesNotMatch(run('table', noteBook, '--sheet', 'メモなし').stderr, /セルの外の情報/);
+  const flow = run('table', noteBook, '--sheet', '流れ');
+  assert.equal(flow.status, 1); assert.match(flow.stderr, /excel-read notes/);
+});
+
+test('dump と table：つぶれてほとんど見えない行と列を知らせる', { skip: !exe }, () => {
+  const [head] = lines(ok('dump', noteBook, '--sheet', 'つぶし'));
+  assert.deepEqual([head.tiny_rows, head.tiny_cols, head.hidden_cols], [[3], ['B'], []]);
+  assert.match(run('table', noteBook, '--sheet', 'つぶし').stderr, /ほとんど見えない列 Bと行 1 行/);
+  assert.ok(!('tiny_cols' in lines(ok('dump', report))[0]));
+});

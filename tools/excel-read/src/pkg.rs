@@ -1,5 +1,6 @@
 // .xlsx・.xlsm の中の XML を直接読む所。calamine が返さないもの（テーブルの見出しと集計の行の数、
 // 隠した行と列・フィルター・表示形式・外部リンクの先、Power Query の M のコード）をここで読む。
+use crate::colors::{self, Colors, Styles};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
@@ -20,7 +21,7 @@ fn read_part<R: Read + Seek>(z: &mut ZipArchive<R>, name: &str) -> Option<Vec<u8
     Some(buf)
 }
 
-fn unescape(s: &str) -> String {
+pub fn unescape(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
@@ -52,6 +53,11 @@ fn unescape(s: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+// quick-xml の要素の属性を、接頭辞を除いた名前 → 値にする
+pub fn attrs(e: &quick_xml::events::BytesStart) -> HashMap<String, String> {
+    e.attributes().flatten().map(|a| (a.key.local_name().as_ref().to_string(), unescape(&a.value))).collect()
 }
 
 fn attrs_of(mut a: &str) -> HashMap<String, String> {
@@ -100,7 +106,7 @@ fn scan(xml: &str, tags: &[&str], mut f: impl FnMut(&str, HashMap<String, String
 }
 
 // 名前が tag の要素の属性を、出てくる順に返す
-fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
+pub fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
     let mut found = Vec::new();
     scan(xml, &[tag], |_, a| found.push(a));
     found
@@ -125,7 +131,7 @@ fn resolve(base_dir: &str, target: &str) -> String {
 }
 
 // rels の (Id, Target) をファイルに書いてある順に返す
-fn rels(z: &mut ZipArchive<File>, part: &str) -> Vec<(String, String)> {
+pub fn rels(z: &mut ZipArchive<File>, part: &str) -> Vec<(String, String)> {
     let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
     let path = if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") };
     let Some(xml) = read_part(z, &path) else { return Vec::new() };
@@ -136,7 +142,7 @@ fn rels(z: &mut ZipArchive<File>, part: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn parse_cell(s: &str) -> Option<(u32, u32)> {
+pub fn parse_cell(s: &str) -> Option<(u32, u32)> {
     let s = s.replace('$', "");
     let letters: String = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     let row: u32 = s[letters.len()..].parse().ok()?;
@@ -144,17 +150,17 @@ fn parse_cell(s: &str) -> Option<(u32, u32)> {
     Some((row.checked_sub(1)?, col.checked_sub(1)?))
 }
 
-fn open_zip(file: &str) -> Result<ZipArchive<File>, String> {
+pub fn open_zip(file: &str) -> Result<ZipArchive<File>, String> {
     let f = File::open(file).map_err(|e| e.to_string())?;
     ZipArchive::new(f).map_err(|e| e.to_string())
 }
 
-fn text_part(z: &mut ZipArchive<File>, name: &str) -> Option<String> {
+pub fn text_part(z: &mut ZipArchive<File>, name: &str) -> Option<String> {
     read_part(z, name).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 // (シートの名前, シートの XML のパス) をブックの順に
-fn sheet_parts(z: &mut ZipArchive<File>) -> Result<Vec<(String, String)>, String> {
+pub fn sheet_parts(z: &mut ZipArchive<File>) -> Result<Vec<(String, String)>, String> {
     let wb_xml = text_part(z, "xl/workbook.xml").ok_or("xl/workbook.xml が無い")?;
     let wb_rels = rels(z, "xl/workbook.xml");
     Ok(elements(&wb_xml, "sheet")
@@ -255,36 +261,73 @@ pub fn power_query(file: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-// シートの見え方：隠した行と列、オートフィルターの範囲、数の表示形式（標準のもの以外）
+// シートの見え方：隠した行と列、オートフィルターの範囲、数の表示形式（標準のもの以外）、色
 pub struct Layout {
     pub hidden_rows: HashSet<u32>,
     pub hidden_cols: HashSet<u32>,
+    // 隠してはいないが、つぶれていて画面でほとんど見えない行と列
+    pub tiny_rows: Vec<u32>,
+    pub tiny_cols: Vec<u32>,
     pub filter: Option<String>,
     pub formats: Formats,
+    pub colors: Colors,
+    // リンクのあるセル（範囲）の数
+    pub links: usize,
 }
 
-// セルの表示形式。列ごとに、同じ形式が続く行をひとまとめにして持つ（10万行でも列の数ほどで済む）
-pub struct Formats {
-    xfs: Vec<Option<String>>,
+// セルごとの書式の番号（cellXfs）。列ごとに、同じ番号が続く行をひとまとめにして持つ（10万行でも列の数ほどで済む）
+#[derive(Default)]
+pub struct Runs {
     // 列 → (始めの行, 終わりの行, cellXfs の番号) を行の順に
-    runs: HashMap<u32, Vec<(u32, u32, u32)>>,
+    cols: HashMap<u32, Vec<(u32, u32, u32)>>,
 }
 
-impl Formats {
-    fn add(&mut self, r: u32, c: u32, xf: u32) {
-        let runs = self.runs.entry(c).or_default();
+impl Runs {
+    pub fn add(&mut self, r: u32, c: u32, xf: u32) {
+        let runs = self.cols.entry(c).or_default();
         match runs.last_mut() {
             Some(last) if last.2 == xf && last.1 + 1 == r => last.1 = r,
             _ => runs.push((r, r, xf)),
         }
     }
 
+    // get は行の順に並んでいる前提。セルが行の順に並んでいない XML もあるので、足し終えたら並べ直す
+    pub fn sort(&mut self) {
+        for runs in self.cols.values_mut() {
+            runs.sort_by_key(|run| run.0);
+        }
+    }
+
+    pub fn get(&self, r: u32, c: u32) -> Option<u32> {
+        let runs = self.cols.get(&c)?;
+        let i = runs.partition_point(|run| run.1 < r);
+        runs.get(i).filter(|run| run.0 <= r).map(|run| run.2)
+    }
+
+    pub fn of(&self, c: u32) -> &[(u32, u32, u32)] {
+        self.cols.get(&c).map_or(&[], Vec::as_slice)
+    }
+
+    // (列, 始めの行, 終わりの行, 番号)
+    pub fn spans(&self) -> impl Iterator<Item = (u32, u32, u32, u32)> + '_ {
+        self.cols.iter().flat_map(|(&c, runs)| runs.iter().map(move |r| (c, r.0, r.1, r.2)))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cols.is_empty()
+    }
+}
+
+// セルの表示形式
+pub struct Formats {
+    xfs: Vec<Option<String>>,
+    runs: Runs,
+}
+
+impl Formats {
     // "#,##0,\"千円\"" など。標準と文字列 @ は None
     pub fn get(&self, r: u32, c: u32) -> Option<&str> {
-        let runs = self.runs.get(&c)?;
-        let i = runs.partition_point(|run| run.1 < r);
-        let run = runs.get(i).filter(|run| run.0 <= r)?;
-        self.xfs.get(run.2 as usize)?.as_deref()
+        self.xfs.get(self.runs.get(r, c)? as usize)?.as_deref()
     }
 }
 
@@ -348,21 +391,43 @@ fn xf_formats(z: &mut ZipArchive<File>) -> Vec<Option<String>> {
         .collect()
 }
 
+// これより狭い列（半角の文字数）・低い行（ポイント）は、中の文字が画面で読めない
+const TINY_WIDTH: f64 = 1.0;
+const TINY_HEIGHT: f64 = 4.0;
+
 pub fn layout(file: &str, sheet: &str) -> Result<Layout, String> {
     use quick_xml::events::Event;
     let mut z = open_zip(file)?;
     let part = sheet_parts(&mut z)?.into_iter().find(|(n, _)| n == sheet).map(|(_, p)| p).ok_or("シートが見つからない")?;
     let xfs = xf_formats(&mut z);
-    let mut l = Layout { hidden_rows: HashSet::new(), hidden_cols: HashSet::new(), filter: None, formats: Formats { xfs, runs: HashMap::new() } };
+    let parts = rels(&mut z, "xl/workbook.xml");
+    let part_of = |dir: &str| parts.iter().map(|(_, t)| t.clone()).find(|t| t.contains(dir));
+    let theme = part_of("/theme/").and_then(|t| text_part(&mut z, &t));
+    let mut styles = Styles::read(text_part(&mut z, "xl/styles.xml"), theme);
+    let shared = part_of("sharedStrings").unwrap_or("xl/sharedStrings.xml".into());
+    let rich = colors::rich_strings(&mut z, &shared, &styles);
+    let mut l = Layout {
+        hidden_rows: HashSet::new(),
+        hidden_cols: HashSet::new(),
+        tiny_rows: Vec::new(),
+        tiny_cols: Vec::new(),
+        filter: None,
+        formats: Formats { xfs, runs: Runs::default() },
+        colors: Colors::new(std::mem::take(&mut styles.xfs)),
+        links: 0,
+    };
     // 大きいシートでも丸ごと読まずに、XML を順にたどる
     let entry = z.by_name(&part).map_err(|_| "シートの XML が無い")?;
     let mut xml = quick_xml::Reader::from_reader(std::io::BufReader::new(entry));
     let mut buf = Vec::new();
     // 番地を省いた row・c は、前の行の次・前の c の右隣
     let (mut row, mut col): (Option<u32>, u32) = (None, 0);
+    // 今のセルの番地と書式。文字の一部の色は、共有の文字列の番号（v）か、セルの中の文字（is）から取る
+    let (mut at, mut shared_text) = ((0, 0, 0), false);
     loop {
-        let e = match xml.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => e,
+        let (e, open) = match xml.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => (e, true),
+            Ok(Event::Empty(e)) => (e, false),
             Ok(Event::Eof) => break,
             Ok(_) => {
                 buf.clear();
@@ -372,12 +437,40 @@ pub fn layout(file: &str, sheet: &str) -> Result<Layout, String> {
         };
         // 属性は1回だけたどる（10万行のシートでは c がセルの数だけある）
         // 値は借りたまま使う（セルごとに文字列を作ると、musl などの遅いメモリ確保で目立って遅くなる）
-        let mut get: [Option<std::borrow::Cow<str>>; 4] = [None, None, None, None];
+        let mut get: [Option<std::borrow::Cow<str>>; 5] = [const { None }; 5];
         let keys: &[&str] = match e.local_name().as_ref() {
-            "row" => &["r", "hidden"],
-            "col" => &["min", "max", "hidden"],
-            "c" => &["r", "s"],
+            "row" => &["r", "hidden", "s", "customFormat", "ht"],
+            "col" => &["min", "max", "hidden", "style", "width"],
+            "c" => &["r", "s", "t"],
             "autoFilter" => &["ref"],
+            "hyperlink" => {
+                l.links += 1;
+                buf.clear();
+                continue;
+            }
+            "v" if open && shared_text => {
+                buf.clear();
+                if let Ok(Event::Text(t)) = xml.read_event_into(&mut buf) {
+                    if let Some(runs) = t.trim().parse().ok().and_then(|i: u32| rich.get(&i)) {
+                        l.colors.add_rich(at.0, at.1, at.2, runs);
+                    }
+                }
+                buf.clear();
+                continue;
+            }
+            "is" if open => {
+                buf.clear();
+                let runs = colors::read_runs(&mut xml, &styles);
+                l.colors.add_rich(at.0, at.1, at.2, &runs);
+                continue;
+            }
+            "conditionalFormatting" if open => {
+                let x14 = e.name().as_ref().contains(':');
+                let range = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "sqref").map(|a| a.value.into_owned());
+                buf.clear();
+                colors::read_rules(&mut xml, range, x14, &styles, &mut l.colors.rules);
+                continue;
+            }
             _ => {
                 buf.clear();
                 continue;
@@ -390,6 +483,7 @@ pub fn layout(file: &str, sheet: &str) -> Result<Layout, String> {
         }
         let on = |v: &Option<std::borrow::Cow<str>>| v.as_deref().is_some_and(|v| v == "1" || v == "true");
         let num = |v: &Option<std::borrow::Cow<str>>| v.as_deref().and_then(|v| v.parse::<u32>().ok());
+        let below = |v: &Option<std::borrow::Cow<str>>, limit: f64| v.as_deref().and_then(|v| v.parse::<f64>().ok()).is_some_and(|v| v < limit);
         match e.local_name().as_ref() {
             "row" => {
                 let r = num(&get[0]).and_then(|r| r.checked_sub(1)).unwrap_or_else(|| row.map_or(0, |p| p + 1));
@@ -397,15 +491,29 @@ pub fn layout(file: &str, sheet: &str) -> Result<Layout, String> {
                 col = 0;
                 if on(&get[1]) {
                     l.hidden_rows.insert(r);
+                } else if below(&get[4], TINY_HEIGHT) {
+                    l.tiny_rows.push(r);
+                }
+                if on(&get[3]) {
+                    if let Some(xf) = num(&get[2]) {
+                        l.colors.add_row(r, xf);
+                    }
                 }
             }
             "col" => {
+                if let (Some(min), Some(max), Some(xf)) = (num(&get[0]), num(&get[1]), num(&get[3])) {
+                    l.colors.add_col(min.max(1) - 1, max.max(1) - 1, xf);
+                }
                 if on(&get[2]) {
                     if let (Some(min), Some(max)) = (num(&get[0]), num(&get[1])) {
                         // 全部の列を隠す指定（max=16384）もあるので、Excel の端で止める
                         for c in min.max(1)..=max.min(16384) {
                             l.hidden_cols.insert(c - 1);
                         }
+                    }
+                } else if below(&get[4], TINY_WIDTH) {
+                    if let (Some(min), Some(max)) = (num(&get[0]), num(&get[1])) {
+                        l.tiny_cols.extend(min.max(1) - 1..max.min(16384));
                     }
                 }
             }
@@ -415,11 +523,13 @@ pub fn layout(file: &str, sheet: &str) -> Result<Layout, String> {
                     r = pr;
                     col = pc;
                 }
-                if let Some(xf) = num(&get[1]) {
-                    if l.formats.xfs.get(xf as usize).is_some_and(|f| f.is_some()) {
-                        l.formats.add(r, col, xf);
-                    }
+                let xf = num(&get[1]).unwrap_or(0);
+                if l.formats.xfs.get(xf as usize).is_some_and(|f| f.is_some()) {
+                    l.formats.runs.add(r, col, xf);
                 }
+                l.colors.add_cell(r, col, xf);
+                at = (r, col, xf);
+                shared_text = !rich.is_empty() && get[2].as_deref() == Some("s");
                 col += 1;
             }
             "autoFilter" if l.filter.is_none() => l.filter = get[0].as_ref().map(|r| r.replace('$', "")),
@@ -427,10 +537,8 @@ pub fn layout(file: &str, sheet: &str) -> Result<Layout, String> {
         }
         buf.clear();
     }
-    // get は行の順に並んでいる前提。セルが行の順に並んでいない XML もあるので並べ直す
-    for runs in l.formats.runs.values_mut() {
-        runs.sort_by_key(|run| run.0);
-    }
+    l.formats.runs.sort();
+    l.colors.finish();
     Ok(l)
 }
 
