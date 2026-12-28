@@ -49,9 +49,10 @@ npx skills add itoken-lab-jp/skills -g --skill generalizing-lessons
 | [chart-making](docs/chart-making.md) | CSV や表の数字から、資料に載せるグラフの画像を AI に作らせるとき。グラフで言うことを1文で置かせ、「グラフにして」とだけ依頼しても、データの中のいちばん大きい変化を見つけて目立たせます。小さい差は、軸を絞った点や折れ線か、基準との差の棒で見せ、値の棒の軸は切りません。円グラフなどの形を指定されたら、その形で作り、読み比べにくいときだけ、読み比べやすい形を1枚添えます。出来た画像は自分で開かせ、文字化けや重なりを修正してから渡させます |
 | [exploratory-analysis](docs/exploratory-analysis.md) | データから効く手や傾向を探す、売上が落ちた原因・施策の効果・店や担当の順位を読み解くなど、データの探索と読み解きを AI に任せるとき。探す前に合格の線と範囲を書かせ、試した数を数えさせ、確認のデータを汚させず、押されても線を下げさせません。読むときは、見えている数字を、何もしなくても起きた動き・知りたい効き・偶然の振れに分けさせ、件数の少ない店が上位と下位に並ぶ順位は件数で寄せさせます |
 | [learning-from-misses](docs/learning-from-misses.md) | 調べもので新しいことが見つかった、前の結論が覆ったときに、AI に「なぜ今まで見落としていたか」を、見つけた事実でなく自分の見方の欠けとして記録させるとき。欠けの型（目）を貯め、次の問いを立てるときと、「何も無い」で閉じた過去の結果を読み直すときに当てさせます |
+| [second-look](docs/second-look.md) | AI の答えに「見落としてない？」と聞くとき。同じ道具の結果を見直すのでなく、別の手段で元の資料を開かせ、前の結果に出てこなかったもの（Excel や PowerPoint のコメント、PDF の付箋など）を探させます。聞かれる前に自分で見直させる書き方と、その試験の結果も載せています |
 
 ```
-npx skills add itoken-lab-jp/skills -g --skill excel-read pdf-read db-read data-query chart-making exploratory-analysis learning-from-misses
+npx skills add itoken-lab-jp/skills -g --skill excel-read pdf-read db-read data-query chart-making exploratory-analysis learning-from-misses second-look
 ```
 
 ### 文章を書かせる
@@ -223,7 +224,7 @@ Skill は、依頼の種類に合わせて選ばれる手順書です。どの�
 
 節目の確認リストと目的を預かるの2枚は、Skill [working-habits](docs/working-habits.md) としても配っています（中身は同じ。指示ファイルには案内の1行だけを入れる形で、入れ方は先頭の「まず入れるもの」）。指示ファイルに直接入れる場合の入れ方は、本文をそのまま貼るか、[agent-instructions](docs/agent-instructions.md) の Skill を入れてエージェントに「itoken-lab-jp/skills の rules/<名前>.md を指示ファイルに入れて」と依頼します（出どころと日付の印で挟むので、あとから更新できます）。`npx skills add` では入りません。
 
-[節目の確認リスト](docs/checkpoint-questions.md) は、AI が作業の節目（始める前・終えたと言う前・伝えるとき）で外しやすい所を、11項目にまとめた約1,200字の文です。試した 18 の場面では、何も入れないときに 57% だった点が、これだけで 70% になりました（Skill 35本を入れると 83%、両方で 86%。2026年11月16日、Claude Code）。
+[節目の確認リスト](docs/checkpoint-questions.md) は、AI が作業の節目（始める前・終えたと言う前・伝えるとき）で外しやすい所を、12項目にまとめた約1,500字の文です。11項目だったときの版を 18 の場面で試すと、何も入れないときに 57% だった点が、これだけで 70% になりました（Skill 35本を入れると 83%、両方で 86%。2026年11月16日、Claude Code）。
 
 [目的を預かる](docs/holding-the-goal.md) は、大きな目標の相談を受けたときの構えを書いた約400字の文です。大きすぎる目標を相談する場面で、入れないときは9回のうち8回が最初の返事で目標を置き換え、入れると12回のうち11回がそのまま受けました（2026年11月20日、Claude Code）。
 
