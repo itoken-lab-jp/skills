@@ -5,7 +5,7 @@ description: CSV・TSV・JSON・JSON Lines・Parquet のファイル（DB や Ex
 
 # ファイルを DuckDB の SQL で集計する
 
-CSV や JSON の集計は、pandas などのスクリプトを書かずに、DuckDB の CLI で SQL を1本走らせる（スクリプトは入れる・走らせる・修正するの往復で遅く、メモリも食う）。ファイルを読み込む手順は要らず、SQL の `FROM` にファイルの名前を書く。
+CSV や JSON の集計は、pandas などのスクリプトを書かずに、DuckDB の CLI で SQL を1本走らせる（スクリプトは入れる・走らせる・修正するの往復で遅く、メモリも食う）。ファイルを読み込む手順は要らず、SQL の `FROM` にファイルを書く。
 
 ## 道具の場所
 
@@ -18,7 +18,7 @@ DuckDB の CLI（`duckdb`、Windows は `duckdb.exe`）は、PC ごとに一度�
 ## 走らせ方
 
 ```
-duckdb -agent -c "SELECT 部門, SUM(金額) AS 金額 FROM '売上.csv' GROUP BY ALL ORDER BY 金額 DESC"
+duckdb -agent -c "SELECT 部門, SUM(金額) AS 金額 FROM read_csv('売上.csv', skip = 0, comment = '') GROUP BY ALL ORDER BY 金額 DESC"
 ```
 
 - `-c` で SQL を1つ走らせて終わる。結果を自分で読むときは `-agent`（DuckDB 2.0 の agent mode）を付ける。結果は詰めた Markdown の表になり、見出しに列の型が付く（`answer:INTEGER`）。1000行までは全部を出して最後の行に `1000 rows, hash …` と添え、1001行からは最初の20行と最後の20行だけを出して最後の行に `first 20 and last 20 of 2000 rows` と添える。最後の行で、全部か省いたかを見分ける。エラーは JSON（`exception_type`・`exception_message` など）で stderr に出る。`duckdb agent mode on` の知らせも stderr に出る。表の形・型・省いたときの最後の行・JSON のエラーは 2026-11-03 に Windows と Mac の 2.0.0 で、1000行の境目と stderr は Windows だけで確認した。10KB を超えたときも省くと [公式の docs](https://duckdb.org/docs/2.0/clients/cli/agent_mode) にあるが、確認していない。公式の実測で、エージェントが読む量が約6割減った（[Agent Mode in the DuckDB CLI](https://duckdb.org/2026/10/09/agent-mode)）。
@@ -32,11 +32,18 @@ duckdb -agent -c "SELECT 部門, SUM(金額) AS 金額 FROM '売上.csv' GROUP B
 
 ## 読み方
 
-- CSV：`FROM '売上.csv'` で、区切り・見出し・型を当てて読む。外れたら `FROM read_csv('売上.csv', header = true, delim = '\t', all_varchar = true)` のように指定する。`all_varchar = true` は型の推測を止め、全部を文字で読む（コードの先頭の 0 を落とさない）。
-- Shift_JIS の CSV（Windows の Excel が書いたものなど）：`INSTALL encodings; LOAD encodings;` のあと `read_csv('a.csv', encoding = 'cp932')`。`'shift_jis'` だと `①`・`㈱`・`髙` のような Windows の文字で「not shift_jis encoded」と止まるので、`cp932` を使う（DuckDB 2.0 で確認した）。`INSTALL` は初回にネットから落とすので、社内のネットワークなどで落とせなければユーザーに伝える。
+- CSV：毎回 `FROM read_csv('売上.csv', skip = 0, comment = '')` と書く。区切り・見出し・型は当ててくれる。`FROM '売上.csv'` だけで読むと、表の上の注記（金額の単位や作った日など）や `#` で始まる行を黙って飛ばし、答えが変わる注意に気付けない。この2つを付けると、飛ばす代わりに、エラー（列が無い、`Error when sniffing`）か、1列だけの表になる。
+- エラーか1列になったら、合わない行があるので、次の SQL で見る（区切りの数ごとに、行数・最初の行番号・例が出る。タブ区切りなら `','` を `chr(9)` にし、Shift_JIS なら `read_csv` に `encoding = 'cp932'` も足す）。注記の中身を読んで答えに生かしてから、表の上の注記は `skip = 行数` で外して集計する。途中や下の注記は、`skip = 0, comment = '', delim = ',', null_padding = true` で行ごと読み、`WHERE coalesce(最初の列, '') NOT LIKE '#%'` のように外す（`coalesce` は、最初の列が空の行まで落とさないため）。`comment = '#'` では外さない。値の途中の `#` から後ろも黙って切れる（`A#12` が `A` になる）。エラーの文が勧める `ignore_errors` や、`comment` の指定を外す直し方も、黙って落とすので使わない。
+
+  ```
+  SELECT len(l) - len(replace(l, ',', '')) AS 区切り, COUNT(*) AS 行数, MIN(n) AS 最初の行, list(l)[:5] AS 例 FROM (SELECT row_number() OVER () AS n, l FROM read_csv('売上.csv', columns = {'l': 'VARCHAR'}, header = false, auto_detect = false, delim = chr(1), quote = '', escape = '', comment = '')) GROUP BY ALL
+  ```
+
+- 当て方が外れたら `header = true, delim = '\t', all_varchar = true` のように足す。`all_varchar = true` は型の推測を止め、全部を文字で読む（コードの先頭の 0 を落とさない）。
+- Shift_JIS の CSV（Windows の Excel が書いたものなど）：`INSTALL encodings; LOAD encodings;` のあと `read_csv('a.csv', encoding = 'cp932', skip = 0, comment = '')`。`'shift_jis'` だと `①`・`㈱`・`髙` のような Windows の文字で「not shift_jis encoded」と止まるので、`cp932` を使う（DuckDB 2.0 で確認した）。`INSTALL` は初回にネットから落とすので、社内のネットワークなどで落とせなければユーザーに伝える。
 - JSON・JSON Lines：`FROM 'a.json'` か `read_json('a.jsonl', format = 'newline_delimited')`。入れ子は `unnest` でほどく。
-- 複数のファイル：`FROM 'logs/*.csv'`（`filename = true` でファイルの名前の列が付く）。
-- 中身をまず見る：`DESCRIBE SELECT * FROM 'a.csv'`（列と型）、`SUMMARIZE SELECT * FROM 'a.csv'`（列ごとの最小・最大・件数・NULL の割合）。
+- 複数のファイル：`FROM read_csv('logs/*.csv', skip = 0, comment = '')`（`filename = true` でファイルの名前の列が付く）。
+- 中身をまず見る：`DESCRIBE SELECT * FROM read_csv('a.csv', skip = 0, comment = '')`（列と型）、`SUMMARIZE` に替えると中身の要約（列ごとの最小・最大・件数・NULL の割合）。
 - Excel は、Excel を読む道具で CSV に書き出してから読む。DB は、集計できるものは DB の SQL の中で済ませ、要る行だけを書き出して読む。
 
 ## 書き方の注意
