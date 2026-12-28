@@ -3,7 +3,7 @@
 // 文字の重なり・はみ出し・線が文字を通る所・小さい文字を数えて出す。Mermaid は構文エラーも出す。
 // 使い方: node layout-check.mjs <図.svg | 図.html | 図.mmd | 文書.md> [--width 1280] [--height 720] [--out 図.png] [--min-font 12] [--pdf 図.pdf] [--mermaid <mermaid.min.js の場所か URL>] [--json]
 //         node layout-check.mjs <スライド.pptx> [--min-font 14] [--pdf 確かめ用.pdf] [--json]
-//   .pptx は、中身（XML）からスライドの外に出た部品・箱に入りきらない見込みの文字・下に伸びる表・小さい文字（pt）・日本語のフォントの指定もれを出し、
+//   .pptx は、中身（XML）から PowerPoint が開けなくなる書き方・スライドの外に出た部品・箱に入りきらない見込みの文字・下に伸びる表・小さい文字（pt）・日本語のフォントの指定もれを出し、
 //   Windows に PowerPoint があれば PowerPoint に（窓を出さずに）、無ければ LibreOffice に PDF とスライドごとの PNG を書き出させ、
 //   描いた結果の文字の行の位置（PowerPoint が返す値か、PDF を pdftotext で読んだ値）から、文字どうしの重なり・箱からあふれた文字・
 //   スライドの外で切れた文字を実測で出す（見積もりの指摘は実測に置き換わる）。
@@ -247,6 +247,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 // ---- .pptx：中身（XML）から測り、LibreOffice で PDF と画像にする ----
 function unzip(buf) {
   const files = new Map();
+  files.names = []; // 画像なども含めた、全部の部品の名前（同じ名前が2つあれば2つ）
   const e = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (e < 0) throw new Error('zip として読めない（.pptx が壊れている）');
   const n = buf.readUInt16LE(e + 10);
@@ -257,6 +258,7 @@ function unzip(buf) {
     const name = buf.toString('utf8', p + 46, p + 46 + nl);
     const start = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28);
     const data = buf.subarray(start, start + csize);
+    files.names.push(name);
     if (/\.(xml|rels)$/.test(name)) files.set(name, (method === 0 ? data : inflateRawSync(data)).toString('utf8'));
     p += 46 + nl + xl + cl;
   }
@@ -270,6 +272,40 @@ function findSoffice() {
   else if (os === 'darwin') cands.push('/Applications/LibreOffice.app/Contents/MacOS/soffice');
   for (const dir of (process.env.PATH || '').split(os === 'win32' ? ';' : ':')) for (const n of os === 'win32' ? ['soffice.exe'] : ['soffice', 'libreoffice']) cands.push(join(dir, n));
   return cands.find((c) => c && existsSync(c)) || null;
+}
+// PowerPoint が開くときに「修復」を求める・部品を消す・開けない書き方。LibreOffice と python-pptx は黙って開くので、中身から見る。
+// どれも、ライブラリで書いたとき（PptxGenJS の値の渡し方、python-pptx での削除と追加、XML の手直し）に入りやすいもの
+function findBroken(z) {
+  const out = [], names = new Set(z.names);
+  const say = (part, msg) => out.push({ part, msg });
+  for (const n of names) if (z.names.filter((x) => x === n).length > 1) say(n, 'ファイルの中に同じ名前の部品が2つある（スライドの削除と追加を同じ回で行うと起きる。削除したら、保存して開き直してから追加する）');
+  for (const [part, xml] of z) {
+    if (part.endsWith('.rels')) {
+      const dir = part.replace(/_rels\/[^/]*$/, '');
+      for (const [tag] of xml.matchAll(/<Relationship\b[^>]*>/g)) {
+        const t = tag.match(/\sTarget="([^"]*)"/)?.[1];
+        if (!t || /TargetMode="External"/.test(tag)) continue;
+        const to = decodeURIComponent(new URL(t, `file:///${dir}`).pathname.slice(1));
+        if (!names.has(to)) say(part, `無い部品を指している：${to}`);
+      }
+      continue;
+    }
+    if (!part.startsWith('ppt/')) continue;
+    if (part.endsWith('.xml')) {
+      const rel = z.get(part.replace(/([^/]*)$/, '_rels/$1.rels')) ?? '';
+      const ids = new Set([...rel.matchAll(/<Relationship\b[^>]*?\sId="([^"]*)"/g)].map((m) => m[1]));
+      const lost = [...xml.matchAll(/\sr:(?:id|embed|link|pict|dm|lo|qs|cs)="([^"]+)"/g)].map((m) => m[1]).find((id) => !ids.has(id));
+      if (lost) say(part, `参照 ${lost} の指す先が無い（部品を消したのに、使っている側に参照が残っている）`);
+    }
+    const color = xml.match(/<a:srgbClr\b[^>]*\sval="((?![0-9A-Fa-f]{6}")[^"]*)"/)?.[1];
+    if (color !== undefined) say(part, `色が16進の6桁でない：「${color}」（# を付けない。透明度は色に混ぜず、透明度の指定で書く）`);
+    if (/<a:(?:outerShdw|innerShdw)\b[^>]*\sdist="-/.test(xml)) say(part, '影の距離が負の値（上に落とすなら、距離は正のまま向きを 270 度にする）');
+    if (!part.startsWith('ppt/charts/chart')) continue;
+    for (const [bar] of xml.matchAll(/<c:barChart>[\s\S]*?<\/c:barChart>/g)) if (/<c:grouping val="(?:s|percentS)tacked"/.test(bar) && /<c:dLblPos val="outEnd"/.test(bar)) say(part, '積み上げの棒グラフで、値の文字の位置が「外側」（outEnd）になっている（中央・内側の端・内側の付け根のどれかにする）');
+    const axes = new Set([...xml.matchAll(/<c:(?:cat|val|date|ser)Ax>\s*<c:axId val="([^"]*)"/g)].map((m) => m[1]));
+    if ([...xml.matchAll(/<c:axId val="([^"]*)"/g)].some((m) => !axes.has(m[1]))) say(part, 'グラフの系列が、定義の無い軸を使っている（第2軸を使うときは、横軸と縦軸の両方を2つずつ書く）');
+  }
+  return out;
 }
 function checkPptx(file, o, fail) {
   const PT = 12700;
@@ -348,6 +384,7 @@ function checkPptx(file, o, fail) {
     if (noEa) add(n, 'font', `日本語の文字に、欧文の側（a:latin）のフォントしか指定が無い：「${short(dec(noEa[1].replace(/<[^>]*>/g, '')))}」ほか。PowerPoint は日本語を東アジアの側（a:ea）のフォントで描き、a:ea が無いとテーマの東アジアのフォント（日本語版の Office のテーマなら游ゴシックなど）になることがある。a:ea にも同じ名前を入れる。テンプレートのテーマのフォントを使うなら、a:latin の指定を外す。`);
     perSlide.push({ slide: n, fontsPt: [...fonts].sort((a, b) => b - a) });
   });
+  for (const b of findBroken(z)) issues.push({ slide: 0, kind: 'broken', msg: `PowerPoint で開けない・修復を求められるおそれ：${b.msg}（${b.part}）` });
   // 描く
   const outDir = join(tmpdir(), 'layout-check', createHash('sha1').update(file).digest('hex').slice(0, 8));
   rmSync(outDir, { recursive: true, force: true });
