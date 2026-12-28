@@ -9,7 +9,7 @@ PDF は、Python などでスクリプトを書かずに読む。文字の層が
 
 ## 道具の場所
 
-Poppler（`pdftotext`・`pdftoppm`・`pdfinfo`・`pdffonts`・`pdfimages`）と tesseract は、PC ごとに一度入れる。この Skill には入っていない。
+Poppler（`pdftotext`・`pdftoppm`・`pdfinfo`・`pdffonts`・`pdfimages`）と tesseract は、PC ごとに一度入れる。この Skill には入っていない（入っているのは `scripts/pdf-notes.mjs` だけで、Node.js で動く）。
 
 - どこにあるかは、全体の指示ファイル（`~/.claude/CLAUDE.md`・`~/.codex/AGENTS.md` など）にその PC の道具の場所が書いてあれば従う。書いていなければ、PATH を探す（Windows は `Get-Command pdftotext, tesseract`、Mac と Linux は `command -v pdftotext tesseract`）。
 - 無ければユーザーに入れてもらう。エージェントが自分で落として入れない。
@@ -25,7 +25,10 @@ Poppler（`pdftotext`・`pdftoppm`・`pdfinfo`・`pdffonts`・`pdfimages`）と 
 
 ## 進め方
 
-1. **形を見る**：`pdfinfo 資料.pdf`（ページ数・大きさ・暗号化）と `pdffonts 資料.pdf`。
+1. **形を見る**：`pdfinfo 資料.pdf`（ページ数・大きさ・暗号化）、`pdffonts 資料.pdf`、`node <この Skill のフォルダー>/scripts/pdf-notes.mjs 資料.pdf`（注釈と添付ファイル）。
+   - 付箋の文・取り消し線・添付ファイル・チェックの印は `pdftotext` の結果に出ず、無いことも知らされない。`pdf-notes.mjs` は、それらをページの番号と文つきで出す。答えに関わるものがあれば、本文の値と合わせて答え、両方を書く。取り消し線など文の無いものは、手順4でそのページの画像を見て、どこに付いているかを確認する。
+   - 「調べられない」と出たときや Node.js が無いときは、答えに使うページの画像を見て、印が無いかを確認する。
+   - 「中身は読めない」と出た付箋と、画像で印だけが見えた付箋は、どのページのどの行に付いていて読めなかったかを、答えと一緒にユーザーに伝える。
    - `pdffonts` の表が空で、`pdfimages -list 資料.pdf` にページごとの画像が出るなら、スキャン（文字の層が無い）。手順3へ。`pdfimages -list` の `x-ppi` がスキャンの解像度。
    - `pdffonts` は文書全体のフォントを出すので、文字の層のあるページとスキャンのページが混ざった PDF（スキャンした添付を追加した資料など）は見分けられない。手順2で出力が空か極端に少ないページは、`pdfimages -list -f 5 -l 5 資料.pdf` でそのページの画像を見て、スキャンなら手順3へ回す。
    - フォントがあり、`uni` の列に `no` があるフォントは、文字に戻す表（ToUnicode）を持たない。そこの文字は化ける（`䚷` のような字や `�` が出る）。手順2で出た文字が化けていたら、そのページは手順3（OCR）か手順4（画像を見る）で読む。
@@ -56,7 +59,7 @@ Poppler（`pdftotext`・`pdftoppm`・`pdfinfo`・`pdffonts`・`pdfimages`）と 
 ## しないこと
 
 - PDF を作る・書き換える・結合する・分ける。この Skill は読むだけ。
-- 読むためのスクリプト（Python の pypdf・pdfplumber など）を書く。上の道具で読めない形（フォームの入力値、注釈、添付ファイルなど）に当たったら、何が読めなかったかをユーザーに伝えてから手段を決める。
+- 読むためのスクリプト（Python の pypdf・pdfplumber など）を書く。上の道具で読めない形（添付ファイルの中身など）に当たったら、何が読めなかったかをユーザーに伝えてから手段を決める。
 
 ## 測っていないこと
 

@@ -201,10 +201,14 @@ for (const k of kinds) {
   });
 
   test(`${k}：tables と columns`, { skip: !(exe && it) && 'DB_READ_IT_CONFIG が無い' }, () => {
-    assert.match(ok(['tables', k], env), /,(types|TYPES),/);
+    const tables = ok(['tables', k], env);
+    assert.match(tables, /,(types|TYPES),[^\n]*,型の見本\n/);  // 表と列に付いた説明も出す（単位や値の意味は、ここにしか無いことがある）
+    assert.match(tables, /,(nums|NUMS),[^\n]*,\n/);
     const cols = ok(['columns', k, 'types'], env).trim().split('\n');
     assert.equal(cols.length, 10, cols.join('\n'));
-    assert.match(cols[1], /^(id|ID),/);
+    assert.equal(cols[0], 'name,type,nullable,comment');
+    assert.match(cols[1], /^(id|ID),.*,$/);
+    assert.match(cols[3], /^(n|N),.*,金額（単位は千円）$/);
     const r = run(['columns', k, 'no_such_table'], env);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /見つかりません/);

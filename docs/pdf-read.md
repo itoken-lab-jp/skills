@@ -4,7 +4,9 @@ PDF から文字を取り出すスクリプトを AI に書かせると、表の
 
 OCR は日本語の帳票（請求書・伝票・決算の表など）で、マイナスを表す ▲ やカンマをよく誤ります。そこで、tesseract が語ごとに出す確信度が低い語や、`4A410.000` のように形のおかしい数字を拾い、そのページの画像をエージェントが直接見て読み直します。金額・数量・日付・コードは、拾った所が無くても画像と突き合わせます。画像を読めないエージェントでは、確認していない値をそう書いて報告します。
 
-この Skill には道具が入っていません。Poppler（`pdftotext` や、ページを画像にする `pdftoppm` を含むコマンド群）と tesseract を、エージェントが動く PC に一度入れてください。Windows は winget、Mac は Homebrew、Linux は apt で入ります。日本語の OCR には、標準のデータより精度の高い [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) の `jpn.traineddata` と、縦書き用の `jpn_vert.traineddata` を使います。入れ方と置き場所は [SKILL.md](../skills/pdf-read/SKILL.md) の「道具の場所」にあります。
+付箋の文、取り消し線、添付ファイル、チェック欄の印は、`pdftotext` の結果に出ません。同梱の `scripts/pdf-notes.mjs`（Node.js で動く、読むだけのスクリプト）が、それらをページの番号つきで出します。
+
+ほかの道具は入っていません。Poppler（`pdftotext` や、ページを画像にする `pdftoppm` を含むコマンド群）と tesseract を、エージェントが動く PC に一度入れてください。Windows は winget、Mac は Homebrew、Linux は apt で入ります。日本語の OCR には、標準のデータより精度の高い [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) の `jpn.traineddata` と、縦書き用の `jpn_vert.traineddata` を使います。入れ方と置き場所は [SKILL.md](../skills/pdf-read/SKILL.md) の「道具の場所」にあります。
 
 ## 速さと精度
 
@@ -46,3 +48,4 @@ npx skills add itoken-lab-jp/skills -g --skill pdf-read
 - 2026-11-19：スキャンの OCR のコマンドを、出力の形を `-c tessedit_create_txt=1 -c tessedit_create_tsv=1` で渡す形に直した。前の `txt tsv` の形は、日本語のデータだけを置いたフォルダーを渡すと TSV が出ず（エラーにならない）、確信度で怪しい所を拾う段が動かなかった
 - 2026-11-27：本文の言葉を、仕事の文書でふつうに使う漢語にそろえた（確かめる→確認する、直す→修正する、頼む→依頼する など）。手順の中身は変えていない
 - 2026-12-23：返事を聞かれたことの答えから書き、読んだ手段は、値が怪しいときか書き起こしの頼みのときだけ書く形にした。金額や日付を必ず画像と突き合わせるのは、OCR で読んだ値に限った
+- 2026-12-28：付箋・取り消し線・添付ファイル・チェックの印を出すスクリプト `scripts/pdf-notes.mjs` を足し、最初の手順で走らせる形にした。`pdftotext` の結果にはこれらが出ず、付箋に書かれた訂正を黙って見落としていた。3ページの売上明細の1行に付箋の訂正か取り消し線を付け、担当ごとの合計を Claude Sonnet 5.6 に出させた試し（Windows、24回ずつ）で、印に触れずに誤った合計を答えた回は 11回から 0回になった。Skill 無しでも 0回だった（PDF を直接開いて画面を見るため）

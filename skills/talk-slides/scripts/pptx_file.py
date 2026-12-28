@@ -1,6 +1,6 @@
 """PowerPoint の無い環境でも、.pptx の中身を読む・ページを複製する（Python の標準の部品だけで動く）。
 
-  read deck.pptx                          全ページの題名・文字・表・グラフの値・画像の代替の文・ノートを出す（.potx・.ppsx も）
+  read deck.pptx                          全ページの題名・文字・表・グラフの値・画像の代替の文・ノート・コメントを出す（.potx・.ppsx も）
   copy deck.pptx "ページの題名" "複製の題名" out.pptx
       そのページの複製をすぐ後ろに入れ、題名を変えて、別のファイルに保存する（グラフの値も別の物になる。ノートは写さない）
 
@@ -121,8 +121,32 @@ def shapes(z, tree, rel):
     return out
 
 
+def authors(z):
+    """コメントを書いた人：Id → 名前。前の形式（commentAuthors.xml）と今の形式（authors.xml）"""
+    out = {}
+    for name in ("ppt/commentAuthors.xml", "ppt/authors.xml"):
+        if name in z.namelist():
+            out.update({a.get("id"): a.get("name") or "" for a in ET.fromstring(z.read(name)) if a.get("id")})
+    return out
+
+
+def comments(xml, who):
+    """コメント：書いた人・日付・文。返信は矢印を付けて続ける。前の形式は p:text、今の形式は本文の段落に文がある"""
+    out = []
+    for c in ET.fromstring(xml).iter():
+        kind = c.tag.rsplit("}", 1)[-1]
+        if kind not in ("cm", "reply"):
+            continue
+        body = next((e for e in c if e.tag.rsplit("}", 1)[-1] in ("text", "txBody")), None)
+        words = "" if body is None else (body.text or "").strip() if body.tag == P + "text" else text_of(body)
+        about = "、".join(x for x in (who.get(c.get("authorId"), ""), (c.get("dt") or c.get("created") or "")[:10], "解決済み" if c.get("status") in ("resolved", "closed") else "") if x)
+        out.append(("→ 返信" if kind == "reply" else "コメント") + (f"（{about}）" if about else "") + "：" + (words or "（文は無い）"))
+    return out
+
+
 def read(path):
     z, slides = open_deck(path)
+    who = authors(z)
     for n, part in enumerate(slides, 1):
         root, rel = ET.fromstring(z.read(part)), links(z, part)
         hidden = "（非表示）" if root.get("show") == "0" else ""
@@ -134,6 +158,8 @@ def read(path):
                 notes = [text_of(s) for s in ET.fromstring(z.read(target)).iter(P + "sp") if (ph := s.find(f"{P}nvSpPr/{P}nvPr/{P}ph")) is not None and ph.get("type") == "body"]
                 if any(notes):
                     print("ノート：" + "\n".join(notes) + "\n")
+            elif kind == "comments":
+                print("\n".join(comments(z.read(target), who)) + "\n")
 
 
 def retitle(xml, old, new):

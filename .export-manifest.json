@@ -118,6 +118,7 @@
     "skills/parallel-sessions/SKILL.md",
     "skills/partner-persona/SKILL.md",
     "skills/pdf-read/SKILL.md",
+    "skills/pdf-read/scripts/pdf-notes.mjs",
     "skills/powerbi-pbip/SKILL.md",
     "skills/powerbi-pbip/references/authoring-mcp.md",
     "skills/powerbi-pbip/references/desktop-bridge.md",

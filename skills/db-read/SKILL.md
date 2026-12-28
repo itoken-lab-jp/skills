@@ -29,8 +29,8 @@ DB は、Python などでドライバを入れてスクリプトを書かずに�
 
 ## 進め方
 
-1. **表を探す**：`db-read tables sales`（`--schema 名前` で別のスキーマ）。`schema,name,type` の CSV で出る。既定は、Oracle はログインしたユーザーのスキーマ、SQL Server はそのユーザーの既定のスキーマ（`SCHEMA_NAME()`。多くは `dbo`）。
-2. **列を見る**：`db-read columns sales 売上明細`（`スキーマ.表` も可）。`name,type,nullable` が出る。
+1. **表を探す**：`db-read tables sales`（`--schema 名前` で別のスキーマ）。`schema,name,type,comment` の CSV で出る。既定は、Oracle はログインしたユーザーのスキーマ、SQL Server はそのユーザーの既定のスキーマ（`SCHEMA_NAME()`。多くは `dbo`）。
+2. **列を見る**：`db-read columns sales 売上明細`（`スキーマ.表` も可）。`name,type,nullable,comment` が出る。`comment` は DB に付けられた説明（単位、税抜・税込み、区分の値の意味など）で、問い合わせの結果には出ない。答えの単位や値の意味は、これに合わせて書く。
 3. **問い合わせる**：`db-read query sales "SELECT 部門, SUM(金額) AS 金額 FROM 売上明細 WHERE 年月 = '2026-10' GROUP BY 部門"`。長い SQL は `--file 問い合わせ.sql`。
    - 集計・絞り込み・結合は、できるだけ DB の SQL の中で行う。DB から全部の行を出してから手元で集計しない（重いのは転送）。
    - 大きな表は、まず `COUNT(*)` で行数を見てから出す。

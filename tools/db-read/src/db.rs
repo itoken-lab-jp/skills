@@ -32,21 +32,21 @@ fn catalog_sql(kind: Kind, req: &Request) -> Option<String> {
         Request::Query(_) => None,
         Request::Tables(schema) => Some(match kind {
             Kind::Postgres => format!(
-                "SELECT table_schema AS schema, table_name AS name, table_type AS type FROM information_schema.tables WHERE table_schema = {} ORDER BY 1, 2",
+                "SELECT table_schema AS schema, table_name AS name, table_type AS type, (SELECT d.description FROM pg_catalog.pg_description d JOIN pg_catalog.pg_class c ON c.oid = d.objoid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE d.classoid = 'pg_catalog.pg_class'::regclass AND n.nspname = t.table_schema AND c.relname = t.table_name AND d.objsubid = 0) AS comment FROM information_schema.tables t WHERE table_schema = {} ORDER BY 1, 2",
                 schema.as_deref().map(lit).unwrap_or("current_schema()".into())
             ),
             Kind::Mysql => format!(
-                "SELECT table_schema AS `schema`, table_name AS name, table_type AS type FROM information_schema.tables WHERE table_schema = {} ORDER BY 1, 2",
+                "SELECT table_schema AS `schema`, table_name AS name, table_type AS type, CASE WHEN table_type LIKE '%VIEW' THEN '' ELSE table_comment END AS `comment` FROM information_schema.tables WHERE table_schema = {} ORDER BY 1, 2",
                 schema.as_deref().map(lit).unwrap_or("DATABASE()".into())
             ),
             Kind::Sqlserver => format!(
-                "SELECT TABLE_SCHEMA AS [schema], TABLE_NAME AS name, TABLE_TYPE AS type FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = {} ORDER BY 1, 2",
+                "SELECT TABLE_SCHEMA AS [schema], TABLE_NAME AS name, TABLE_TYPE AS type, (SELECT CAST(e.value AS nvarchar(4000)) FROM sys.extended_properties e WHERE e.class = 1 AND e.name = N'MS_Description' AND e.major_id = OBJECT_ID(QUOTENAME(t.TABLE_SCHEMA) + N'.' + QUOTENAME(t.TABLE_NAME)) AND e.minor_id = 0) AS comment FROM INFORMATION_SCHEMA.TABLES t WHERE TABLE_SCHEMA = {} ORDER BY 1, 2",
                 schema.as_deref().map(lit).unwrap_or("SCHEMA_NAME()".into())
             ),
             Kind::Oracle => {
                 let owner = schema.as_deref().map(|s| format!("IN ({o}, UPPER({o}))", o = lit(s))).unwrap_or("= USER".into());
                 format!(
-                    "SELECT owner AS \"schema\", object_name AS \"name\", object_type AS \"type\" FROM all_objects WHERE owner {owner} AND object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW') ORDER BY 1, 2"
+                    "SELECT owner AS \"schema\", object_name AS \"name\", object_type AS \"type\", (SELECT c.comments FROM all_tab_comments c WHERE c.owner = o.owner AND c.table_name = o.object_name) AS \"comment\" FROM all_objects o WHERE owner {owner} AND object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW') ORDER BY 1, 2"
                 )
             }
         }),
@@ -54,22 +54,22 @@ fn catalog_sql(kind: Kind, req: &Request) -> Option<String> {
             let (schema, name) = split_table(t);
             Some(match kind {
                 Kind::Postgres => format!(
-                    "SELECT column_name AS name, data_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_name = {} AND table_schema = {} ORDER BY ordinal_position",
+                    "SELECT column_name AS name, data_type AS type, is_nullable AS nullable, (SELECT d.description FROM pg_catalog.pg_description d JOIN pg_catalog.pg_class c ON c.oid = d.objoid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE d.classoid = 'pg_catalog.pg_class'::regclass AND n.nspname = t.table_schema AND c.relname = t.table_name AND d.objsubid = t.ordinal_position) AS comment FROM information_schema.columns t WHERE table_name = {} AND table_schema = {} ORDER BY ordinal_position",
                     lit(name),
                     schema.map(lit).unwrap_or("current_schema()".into())
                 ),
                 Kind::Mysql => format!(
-                    "SELECT column_name AS name, column_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_name = {} AND table_schema = {} ORDER BY ordinal_position",
+                    "SELECT column_name AS name, column_type AS type, is_nullable AS nullable, column_comment AS `comment` FROM information_schema.columns WHERE table_name = {} AND table_schema = {} ORDER BY ordinal_position",
                     lit(name),
                     schema.map(lit).unwrap_or("DATABASE()".into())
                 ),
                 Kind::Sqlserver => format!(
-                    "SELECT COLUMN_NAME AS name, DATA_TYPE AS type, IS_NULLABLE AS nullable FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = {} AND TABLE_SCHEMA = {} ORDER BY ORDINAL_POSITION",
+                    "SELECT COLUMN_NAME AS name, DATA_TYPE AS type, IS_NULLABLE AS nullable, (SELECT CAST(e.value AS nvarchar(4000)) FROM sys.extended_properties e WHERE e.class = 1 AND e.name = N'MS_Description' AND e.major_id = OBJECT_ID(QUOTENAME(t.TABLE_SCHEMA) + N'.' + QUOTENAME(t.TABLE_NAME)) AND e.minor_id = COLUMNPROPERTY(e.major_id, t.COLUMN_NAME, 'ColumnId')) AS comment FROM INFORMATION_SCHEMA.COLUMNS t WHERE TABLE_NAME = {} AND TABLE_SCHEMA = {} ORDER BY ORDINAL_POSITION",
                     lit(name),
                     schema.map(lit).unwrap_or("SCHEMA_NAME()".into())
                 ),
                 Kind::Oracle => format!(
-                    "SELECT column_name AS \"name\", data_type || CASE WHEN data_type IN ('VARCHAR2', 'NVARCHAR2', 'CHAR', 'NCHAR') THEN '(' || char_length || ')' WHEN data_type = 'RAW' THEN '(' || data_length || ')' WHEN data_type = 'NUMBER' AND data_precision IS NOT NULL THEN '(' || data_precision || ',' || data_scale || ')' END AS \"type\", CASE nullable WHEN 'Y' THEN 'YES' ELSE 'NO' END AS \"nullable\" FROM all_tab_columns WHERE table_name IN ({n}, UPPER({n})) AND owner {} ORDER BY column_id",
+                    "SELECT column_name AS \"name\", data_type || CASE WHEN data_type IN ('VARCHAR2', 'NVARCHAR2', 'CHAR', 'NCHAR') THEN '(' || char_length || ')' WHEN data_type = 'RAW' THEN '(' || data_length || ')' WHEN data_type = 'NUMBER' AND data_precision IS NOT NULL THEN '(' || data_precision || ',' || data_scale || ')' END AS \"type\", CASE nullable WHEN 'Y' THEN 'YES' ELSE 'NO' END AS \"nullable\", (SELECT c.comments FROM all_col_comments c WHERE c.owner = t.owner AND c.table_name = t.table_name AND c.column_name = t.column_name) AS \"comment\" FROM all_tab_columns t WHERE table_name IN ({n}, UPPER({n})) AND owner {} ORDER BY column_id",
                     schema.map(|s| format!("IN ({o}, UPPER({o}))", o = lit(s))).unwrap_or("= USER".into()),
                     n = lit(name)
                 ),

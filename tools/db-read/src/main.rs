@@ -31,9 +31,9 @@ const HELP: &str = "db-read：DB（PostgreSQL・MySQL・SQL Server・Oracle）�
   db-read conns
       設定ファイルにある接続の名前と種類と行き先を出す（パスワードは出さない）
   db-read tables <接続名> [--schema 名前]
-      表とビューの一覧（schema・name・type）。--schema を省くと、接続の既定のスキーマ（Oracle はログインのユーザー）
+      表とビューの一覧（schema・name・type・DB に付けられた説明の comment）。--schema を省くと、接続の既定のスキーマ（Oracle はログインのユーザー）
   db-read columns <接続名> <表>
-      列の一覧（name・type・nullable）。<表> は スキーマ.表 でもよい
+      列の一覧（name・type・nullable・説明の comment）。<表> は スキーマ.表 でもよい
   db-read query <接続名> (<SQL> | --file 問い合わせ.sql) [--max-rows 200] [--format csv|jsonl] [--bom]
       SELECT（と WITH・SHOW・DESCRIBE・EXPLAIN）を1文だけ走らせて結果を出す（既定は CSV）。
       書き換える文は走らせない。標準出力には既定で 200 行まで（--max-rows 0 で全部）、--out には全部を書く
