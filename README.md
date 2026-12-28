@@ -63,9 +63,10 @@ npx skills add itoken-lab-jp/skills -g --skill excel-read pdf-read db-read data-
 | [cold-read](docs/cold-read.md) | AI が書いた文章（README・docs・記事）を、経緯を知らない別のエージェントに読ませて、伝わらない所を見つけるとき |
 | [japanese-translation](docs/japanese-translation.md) | 英語のお知らせ・リリースノート・メール・規約などを AI に日本語に訳させるとき。読み手と用途で訳し方を決めさせ（社内に回す案内は誰が何をするかを先に、契約は原文に沿って）、条件・数字・確からしさを落とさず強めず、画面の名前は原文を残させます |
 | [audience-fit](docs/audience-fit.md) | AI に、依頼した人とは別の人が読む物（新人向けの手順の1枚、取引先へのお知らせ、社長への1分の報告、インタビューの質問、社外への依頼や交渉のメール）を作らせるとき、返事が長いとき。書き終えてから、依頼と並べて依頼されていない物を削らせ、時間や紙の枠に入る数まで減らさせ、元の資料から写した社内の言葉を読む人が知っているかで言い換えさせ、相手の席で読んで依頼した人の弱みや未決のことを書いていないかを見させます |
+| [explaining-with-analogies](docs/explaining-with-analogies.md) | 難しい話・専門的な仕組み・抽象的な概念を、詳しくない人にも分かるたとえ話にして AI に伝えさせるとき。元の話の関係と因果の構造だけを抜き出させ、行為や舞台が近い世界・定番の連想を外して離れた日常世界から候補を比べて選ばせ、1対1の置き換えや解説の書き足しを避けて自分で気付ける形に仕上げさせます |
 
 ```
-npx skills add itoken-lab-jp/skills -g --skill japanese-writing cold-read japanese-translation audience-fit
+npx skills add itoken-lab-jp/skills -g --skill japanese-writing cold-read japanese-translation audience-fit explaining-with-analogies
 ```
 
 ### やることを管理させる
