@@ -1,0 +1,6 @@
+# exe を作る Rust の版。3つの exe と THIRD_PARTY_NOTICES.md の版をそろえる。
+# 版を固定するのは、tools/check-rebuild.sh がコミットしてある exe と同じバイトで作り直せるようにするため。上げたら3つとも作り直す。
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
+targets = ["x86_64-pc-windows-gnu", "x86_64-unknown-linux-musl", "aarch64-apple-darwin"]

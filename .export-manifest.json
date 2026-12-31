@@ -171,6 +171,7 @@
     "test/powerbi-pbip.test.mjs",
     "test/release-notes.test.mjs",
     "tools/check-authors.mjs",
+    "tools/check-rebuild.sh",
     "tools/data-query/bench.py",
     "tools/db-read/.gitignore",
     "tools/db-read/Cargo.lock",
@@ -260,12 +261,14 @@
     "tools/excel-read/fixtures/vba.xlsm",
     "tools/excel-read/licenses/musl-1.2.5-COPYRIGHT",
     "tools/excel-read/make-notices.py",
+    "tools/excel-read/rust-toolchain.toml",
     "tools/excel-read/src/colors.rs",
     "tools/excel-read/src/main.rs",
     "tools/excel-read/src/notes.rs",
     "tools/excel-read/src/pkg.rs",
     "tools/pdf-read/bench.py",
     "tools/release-notes.mjs",
+    "tools/reproducible-build.sh",
     "tools/test-workflow/bench_xdist.py"
   ]
 }

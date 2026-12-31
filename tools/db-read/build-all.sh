@@ -11,9 +11,13 @@
 #   rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-musl
 set -euo pipefail
 cd "$(dirname "$0")"
+# 誰が作っても同じバイトになるように、exe に入るパスと Windows の日時を固定する（tools/check-rebuild.sh が CI で確かめる）
+. ../reproducible-build.sh
+# 前の build の残りがあると、同じソースでも Windows の exe のバイトが変わった（db-read、2026-12-31）ので、毎回まっさらから作る
+cargo clean
 out=../../skills/db-read/scripts
-CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc cargo build --release --target x86_64-pc-windows-gnu
-cargo build --release --target x86_64-unknown-linux-musl
+cargo build --release --locked --target x86_64-pc-windows-gnu
+cargo build --release --locked --target x86_64-unknown-linux-musl
 mkdir -p "$out/windows-x64" "$out/linux-x64"
 cp target/x86_64-pc-windows-gnu/release/db-read.exe "$out/windows-x64/db-read.exe"
 cp target/x86_64-unknown-linux-musl/release/db-read "$out/linux-x64/db-read"
