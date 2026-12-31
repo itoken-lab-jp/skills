@@ -3,8 +3,9 @@
 数字と規則は、2026-11-11 に次の原文で確認した。
 
 - [Agent Skills の仕様](https://agentskills.io/specification)：name・description の形、本文の長さの推奨
-- [Claude Code の Skills の docs](https://code.claude.com/docs/en/skills)：description を切る位置、一覧の予算、Skill content lifecycle（後のターンで読み直さない、要約のあとに戻す量）、Troubleshooting（`/context` と `/doctor`）、skill-creator
-- [Codex の Skills の docs](https://learn.chatgpt.com/docs/build-skills)：一覧の予算と、先に description を短くすること
+- [Claude Code の Skills の docs](https://code.claude.com/docs/en/skills)：description を切る位置、一覧の予算（文脈の 1%。超えると、使うことの少ない Skill の description を落とし、名前は残す）、Skill content lifecycle（後のターンで読み直さない、要約のあとに戻す量）、Troubleshooting（`/context` と `/doctor`）、skill-creator
+- [Codex の Skills の docs](https://learn.chatgpt.com/docs/build-skills)：一覧の予算（文脈の 2%）と、超えるとまず description を短くし、それでも入らなければ Skill を一覧から外すこと
+- [Antigravity の Skills の docs](https://antigravity.google/docs/skills)：Skill・子の定義・workflow・MCP のツールが共有する 20,000 トークンの予算と、超えると一部の Skill を名前だけにすること。ルールの 20,000 トークンとは別の予算で、組み込みの Skill は数えない（2026-12-31 に確認）
 - Anthropic「The Complete Guide to Building Skills for Claude」（2026-01、PDF）：frontmatter の `<` `>` と name の禁止、Skill のフォルダーに README.md を置かないこと、否定の書き方と「いつ使うか」を聞く修正方法、決まった検査をスクリプトにすること
 
 次の3つは、2026-11-16 に自分で試して確認した。Claude Code に 35〜40本の Skill を入れ、読むかどうかをエージェントに任せて 682回走らせた（作業役のモデルは Sonnet が 654回、Opus が 28回）。公式の docs には見当たらなかった（同じ日に、上の仕様と Claude Code の docs を見た範囲）。ほかのツールでは確認していない。
